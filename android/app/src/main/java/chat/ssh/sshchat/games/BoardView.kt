@@ -1,9 +1,12 @@
 package chat.ssh.sshchat.games
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
@@ -96,6 +99,29 @@ class BoardView @JvmOverloads constructor(
     private var ox = 0f
     private var oy = 0f
 
+    // PlayOK-like palette + cburnett piece bitmaps (BSD).
+    private val chessLight = Color.parseColor("#ECEBE2")
+    private val chessDark = Color.parseColor("#50AB67")
+    private val chessFrame = Color.parseColor("#3D6B4F")
+    private val chessLastFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#662E7D32")
+        style = Paint.Style.FILL
+    }
+    private val chessBmpCache = HashMap<String, Bitmap?>()
+    private val chessDst = Rect()
+
+    private fun chessKey(tok: String): String? = when (tok) {
+        "♔" -> "wk"; "♕" -> "wq"; "♖" -> "wr"; "♗" -> "wb"; "♘" -> "wn"; "♙" -> "wp"
+        "♚" -> "bk"; "♛" -> "bq"; "♜" -> "br"; "♝" -> "bb"; "♞" -> "bn"; "♟" -> "bp"
+        else -> null
+    }
+
+    private fun chessBitmap(key: String): Bitmap? =
+        chessBmpCache.getOrPut(key) {
+            val id = resources.getIdentifier("chess_$key", "drawable", context.packageName)
+            if (id == 0) null else BitmapFactory.decodeResource(resources, id)
+        }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val b = board
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -159,6 +185,13 @@ class BoardView @JvmOverloads constructor(
                     val cy = oy + r * cell
                     canvas.drawCircle(cx, cy, cell * 0.42f, selPaint)
                 } else {
+                    if (style == Style.CHESS) {
+                        selPaint.color = Color.parseColor("#1B5E20")
+                        selPaint.strokeWidth = 5f
+                    } else {
+                        selPaint.color = Color.parseColor("#4CAF50")
+                        selPaint.strokeWidth = 4f
+                    }
                     canvas.drawRect(ox + c * cell, oy + r * cell, ox + (c + 1) * cell, oy + (r + 1) * cell, selPaint)
                 }
             }
@@ -317,26 +350,47 @@ class BoardView @JvmOverloads constructor(
     }
 
     private fun drawChess(canvas: Canvas, b: Board) {
+        val pad = cell * 0.04f
         for (r in 0 until b.rows) {
             for (c in 0 until b.cols) {
-                fillPaint.color = if ((r + c) % 2 == 0) Color.parseColor("#F0D9B5") else Color.parseColor("#B58863")
-                canvas.drawRect(ox + c * cell, oy + r * cell, ox + (c + 1) * cell, oy + (r + 1) * cell, fillPaint)
+                val left = ox + c * cell
+                val top = oy + r * cell
+                val right = left + cell
+                val bottom = top + cell
+                fillPaint.color = if ((r + c) % 2 == 0) chessLight else chessDark
+                canvas.drawRect(left, top, right, bottom, fillPaint)
+                if (b.isLast(r, c)) {
+                    canvas.drawRect(left, top, right, bottom, chessLastFill)
+                }
                 val tok = b.at(r, c)
                 if (tok.isNotEmpty()) {
-                    textPaint.color = Color.BLACK
-                    textPaint.textSize = cell * 0.72f
-                    val cx = ox + (c + 0.5f) * cell
-                    val cy = oy + (r + 0.5f) * cell + textPaint.textSize * 0.35f
-                    canvas.drawText(tok, cx, cy, textPaint)
-                }
-                if (b.isLast(r, c)) {
-                    canvas.drawRect(
-                        ox + c * cell + 2, oy + r * cell + 2,
-                        ox + (c + 1) * cell - 2, oy + (r + 1) * cell - 2, lastPaint,
-                    )
+                    val key = chessKey(tok)
+                    val bmp = key?.let { chessBitmap(it) }
+                    if (bmp != null) {
+                        chessDst.set(
+                            (left + pad).toInt(), (top + pad).toInt(),
+                            (right - pad).toInt(), (bottom - pad).toInt(),
+                        )
+                        canvas.drawBitmap(bmp, null, chessDst, null)
+                    } else {
+                        textPaint.color = Color.BLACK
+                        textPaint.textSize = cell * 0.72f
+                        canvas.drawText(
+                            tok,
+                            left + cell * 0.5f,
+                            top + cell * 0.5f + textPaint.textSize * 0.35f,
+                            textPaint,
+                        )
+                    }
                 }
             }
         }
+        // PlayOK-style green frame around the 8×8.
+        linePaint.color = chessFrame
+        linePaint.strokeWidth = (cell * 0.08f).coerceAtLeast(3f)
+        canvas.drawRect(ox, oy, ox + b.cols * cell, oy + b.rows * cell, linePaint)
+        linePaint.color = Color.parseColor("#5D4037")
+        linePaint.strokeWidth = 1.5f
     }
 
     private fun drawJunqi(canvas: Canvas, b: Board) {

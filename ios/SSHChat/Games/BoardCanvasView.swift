@@ -251,21 +251,46 @@ struct BoardCanvasView: View {
         }
     }
 
+    private func chessAsset(_ tok: String) -> String? {
+        switch tok {
+        case "♔": return "chess_wk"; case "♕": return "chess_wq"; case "♖": return "chess_wr"
+        case "♗": return "chess_wb"; case "♘": return "chess_wn"; case "♙": return "chess_wp"
+        case "♚": return "chess_bk"; case "♛": return "chess_bq"; case "♜": return "chess_br"
+        case "♝": return "chess_bb"; case "♞": return "chess_bn"; case "♟": return "chess_bp"
+        default: return nil
+        }
+    }
+
     private func drawChess(_ ctx: GraphicsContext, _ b: Board, _ ox: CGFloat, _ oy: CGFloat, _ cell: CGFloat) {
+        // PlayOK-like board + cburnett piece art (same set as Android/guest).
+        let light = Color(red: 0.925, green: 0.922, blue: 0.886) // #ECEBE2
+        let dark = Color(red: 0.314, green: 0.671, blue: 0.404)  // #50AB67
+        let pad = cell * 0.04
         for r in 0..<b.rows {
             for c in 0..<b.cols {
                 let rect = CGRect(x: ox + CGFloat(c) * cell, y: oy + CGFloat(r) * cell, width: cell, height: cell)
-                let light = (r + c) % 2 == 0
-                ctx.fill(Path(rect), with: .color(light ? Color(red: 0.94, green: 0.85, blue: 0.71) : Color(red: 0.71, green: 0.53, blue: 0.39)))
-                let tok = b.at(r, c)
-                if !tok.isEmpty {
-                    ctx.draw(Text(tok).font(.system(size: cell * 0.7)), at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
-                }
+                ctx.fill(Path(rect), with: .color((r + c) % 2 == 0 ? light : dark))
                 if b.isLast(r, c) {
-                    ctx.stroke(Path(rect.insetBy(dx: 2, dy: 2)), with: .color(.orange), lineWidth: 2)
+                    ctx.fill(Path(rect), with: .color(Color(red: 0.18, green: 0.49, blue: 0.20).opacity(0.35)))
+                }
+                let tok = b.at(r, c)
+                if tok.isEmpty { continue }
+                if let name = chessAsset(tok) {
+                    ctx.draw(Image(name), in: rect.insetBy(dx: pad, dy: pad))
+                } else {
+                    ctx.draw(
+                        Text(tok).font(.system(size: cell * 0.72)),
+                        at: CGPoint(x: rect.midX, y: rect.midY),
+                        anchor: .center
+                    )
                 }
             }
         }
+        ctx.stroke(
+            Path(CGRect(x: ox, y: oy, width: CGFloat(b.cols) * cell, height: CGFloat(b.rows) * cell)),
+            with: .color(Color(red: 0.239, green: 0.420, blue: 0.310)),
+            lineWidth: max(2, cell * 0.06)
+        )
     }
 
     private func drawJunqi(_ ctx: GraphicsContext, _ b: Board, _ ox: CGFloat, _ oy: CGFloat, _ cell: CGFloat) {
