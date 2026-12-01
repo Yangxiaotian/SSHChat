@@ -543,11 +543,20 @@ function parseStones(s, block) {
     labels.push(+m[1]);
   }
   if (!grid.length || grid.length !== grid[0].length) return;
-  var cells = [], last = {};
+  var cells = [], last = {}, hasLast = false;
   for (var r = 0; r < grid.length; r++) for (var c = 0; c < grid[r].length; c++) {
     var t = grid[r][c];
     cells.push(t.s === '#' ? 'B' : t.s === 'o' ? 'W' : '');
-    if (t.hi) last[r * grid.length + c] = 1;
+    if (t.hi) { last[r * grid.length + c] = 1; hasLast = true; }
+  }
+  if (!hasLast) {
+    for (var j = block.length - 1; j >= 1; j--) {
+      var lm = /^(?:上一步|Last move)[：:]\s*\((\d+)\s*,\s*(\d+)\)/.exec((block[j] || '').trim());
+      if (!lm) continue;
+      var rr = (+lm[1]) - 1, cc = (+lm[2]) - 1;
+      if (rr >= 0 && cc >= 0 && rr < grid.length && cc < grid.length) last[rr * grid.length + cc] = 1;
+      break;
+    }
   }
   s.board = {rows: grid.length, cols: grid[0].length, cells: cells, last: last, rowLabels: labels, colLabels: colLabels};
 }
@@ -984,10 +993,16 @@ function drawStonesCanvas(canvas, b, cell) {
       ctx.stroke();
     }
     if (b.last && b.last[r * b.cols + c]) {
+      /* Amber disc + rim: same on black and white stones. */
+      var markR = rad * 0.34;
       ctx.beginPath();
-      ctx.arc(cx, cy, cell * 0.18, 0, Math.PI * 2);
-      ctx.strokeStyle = '#e65100';
-      ctx.lineWidth = 2;
+      ctx.arc(cx, cy, markR, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffc107';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, markR, 0, Math.PI * 2);
+      ctx.strokeStyle = '#bf360c';
+      ctx.lineWidth = Math.max(2.5, rad * 0.10);
       ctx.stroke();
     }
   }

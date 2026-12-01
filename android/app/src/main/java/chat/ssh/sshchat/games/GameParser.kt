@@ -406,9 +406,21 @@ object GameParser {
         return Triple(cells, last, size to lastIdx)
     }
 
+    /** Fallback when board glyphs lost the last-move mark: `上一步：(r, c)`. */
+    private val stoneLastCoord = Regex("""^(?:上一步|Last move)[：:]\s*\((\d+)\s*,\s*(\d+)\)""")
+
+    private fun lastFromCoordLine(block: List<String>, size: Int, last: MutableSet<Int>) {
+        if (last.isNotEmpty()) return
+        val m = lastLineMatching(block, stoneLastCoord) ?: return
+        val r = m.groupValues[1].toIntOrNull()?.minus(1) ?: return
+        val c = m.groupValues[2].toIntOrNull()?.minus(1) ?: return
+        if (r in 0 until size && c in 0 until size) last += r * size + c
+    }
+
     private fun parseStones(kind: GameKind, state: String, block: List<String>): GameSnapshot? {
         val (cells, last, meta) = stoneRows(block, 19) ?: return null
         val (size, lastIdx) = meta
+        lastFromCoordLine(block, size, last)
         val (turnSide, turnName) = findTurn(block)
         val info = buildList {
             lastLineMatching(block, Regex("""^(贴目|Komi)[：:].*"""))?.let { add(it.value) }
@@ -424,8 +436,12 @@ object GameParser {
 
     private fun parseReversi(state: String, block: List<String>): GameSnapshot? {
         val (cells, last, meta) = stoneRows(block, 8) ?: return null
+        lastFromCoordLine(block, meta.first, last)
         val (turnSide, turnName) = findTurn(block)
-        val info = listOfNotNull(lastLineMatching(block, Regex("""^(Score|比分)[：:].*"""))?.value)
+        val info = buildList {
+            lastLineMatching(block, Regex("""^(Score|比分)[：:].*"""))?.let { add(it.value) }
+            lastLineMatching(block, Regex("""^(上一步|Last move)[：:].*"""))?.let { add(it.value) }
+        }
         return GameSnapshot(
             kind = GameKind.REVERSI, state = state, header = block[0].trim(),
             board = Board(meta.first, meta.first, cells, last),

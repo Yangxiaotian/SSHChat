@@ -132,4 +132,110 @@ class GameParserTest {
         assertEquals(GameKind.MAHJONG, GameParser.detectHeader("麻将 状态：进行中")!!.first)
         assertEquals(GameKind.NIUTOU, GameParser.detectHeader("牛头王 状态：等待选行")!!.first)
     }
+
+    @Test
+    fun goLastMoveOnlyOneCell() {
+        val rows = (1..19).joinToString("\n") { r ->
+            val cells = (1..19).joinToString("") { c ->
+                when {
+                    r == 10 && c == 10 -> "(#)"
+                    r == 4 && c == 4 -> " # "
+                    r == 16 && c == 16 -> " o "
+                    else -> " . "
+                }
+            }
+            "%2d %s".format(r, cells)
+        }
+        val lines = """
+            go 对局（playing）  黑：alice   白：bob
+               1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 
+            $rows
+               1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 
+              上一步：(10, 10)
+            轮到 白方 bob 落子
+        """.trimIndent().lines()
+        val snap = GameParser.parseLatest(lines, "alice")
+        assertNotNull(snap)
+        val b = snap!!.board!!
+        assertEquals(19, b.rows)
+        assertEquals("B", b.at(9, 9))
+        assertEquals(1, b.last.size)
+        assertTrue(b.isLast(9, 9))
+        assertTrue(!b.isLast(3, 3))
+        assertTrue(!b.isLast(15, 15))
+    }
+
+    @Test
+    fun reversiBangLastMoveOnlyOne() {
+        val lines = """
+            reversi game (playing)  Black: alice   White: bob
+               1  2  3  4  5  6  7  8 
+             1  .  .  .  .  .  .  .  . 
+             2  .  .  .  .  .  .  .  . 
+             3  .  .  .  . (#) .  .  . 
+             4  .  .  .  o  #  .  .  . 
+             5  .  .  .  #  o  .  .  . 
+             6  .  .  .  .  .  .  .  . 
+             7  .  .  .  .  .  .  .  . 
+             8  .  .  .  .  .  .  .  . 
+              上一步：(3, 5)
+            Legend: # Black  o White  . Empty  ( ) last move
+            Turn: Black alice
+        """.trimIndent().lines()
+        val snap = GameParser.parseLatest(lines, "bob")
+        assertNotNull(snap)
+        val b = snap!!.board!!
+        assertEquals(1, b.last.size)
+        assertTrue(b.isLast(2, 4))
+        assertEquals("B", b.at(2, 4))
+    }
+
+    @Test
+    fun reversiWhiteParenLastMoveParsed() {
+        val lines = """
+            reversi game (playing)  Black: alice   White: bob
+               1  2  3  4  5  6  7  8 
+             1  .  .  .  .  .  .  .  . 
+             2  .  .  .  .  .  .  .  . 
+             3  .  .  .  .  #  .  .  . 
+             4  .  .  .  o  # (o) .  . 
+             5  .  .  .  #  o  .  .  . 
+             6  .  .  .  .  .  .  .  . 
+             7  .  .  .  .  .  .  .  . 
+             8  .  .  .  .  .  .  .  . 
+              上一步：(4, 6)
+            Legend: # Black  o White  . Empty  ( ) last move
+            Turn: Black alice
+        """.trimIndent().lines()
+        val snap = GameParser.parseLatest(lines, "alice")
+        assertNotNull(snap)
+        val b = snap!!.board!!
+        assertEquals(1, b.last.size)
+        assertTrue(b.isLast(3, 5))
+        assertEquals("W", b.at(3, 5))
+        assertTrue(!b.isLast(2, 4))
+    }
+
+    @Test
+    fun reversiLastFromCoordFallback() {
+        val lines = """
+            reversi game (playing)  Black: alice   White: bob
+               1  2  3  4  5  6  7  8 
+             1  .  .  .  .  .  .  .  . 
+             2  .  .  .  .  .  .  .  . 
+             3  .  .  .  .  #  .  .  . 
+             4  .  .  .  o  #  .  .  . 
+             5  .  .  .  #  o  .  .  . 
+             6  .  .  .  .  .  .  .  . 
+             7  .  .  .  .  .  .  .  . 
+             8  .  .  .  .  .  .  .  . 
+              上一步：(3, 5)
+            Turn: White bob
+        """.trimIndent().lines()
+        val snap = GameParser.parseLatest(lines, "bob")
+        assertNotNull(snap)
+        val b = snap!!.board!!
+        assertTrue(b.isLast(2, 4))
+        assertEquals("B", b.at(2, 4))
+    }
 }

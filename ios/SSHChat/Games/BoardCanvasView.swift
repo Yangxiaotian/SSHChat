@@ -240,12 +240,17 @@ struct BoardCanvasView: View {
                 guard !tok.isEmpty else { continue }
                 let cx = ox + (CGFloat(c) + 0.5) * cell
                 let cy = oy + (CGFloat(r) + 0.5) * cell
-                let circle = Path(ellipseIn: CGRect(x: cx - cell * 0.42, y: cy - cell * 0.42, width: cell * 0.84, height: cell * 0.84))
+                let stoneR = cell * 0.42
+                let circle = Path(ellipseIn: CGRect(x: cx - stoneR, y: cy - stoneR, width: stoneR * 2, height: stoneR * 2))
                 ctx.fill(circle, with: .color(tok == "B" ? .black : .white))
                 if tok == "W" { ctx.stroke(circle, with: .color(.gray), lineWidth: 1) }
+                // Last move: amber disc + dark rim — same on black and white stones.
                 if b.isLast(r, c) {
-                    ctx.stroke(Path(ellipseIn: CGRect(x: cx - cell * 0.18, y: cy - cell * 0.18, width: cell * 0.36, height: cell * 0.36)),
-                               with: .color(.orange), lineWidth: 2)
+                    let markR = stoneR * 0.34
+                    let mark = Path(ellipseIn: CGRect(x: cx - markR, y: cy - markR, width: markR * 2, height: markR * 2))
+                    ctx.fill(mark, with: .color(Color(red: 1.0, green: 0.757, blue: 0.027))) // #FFC107
+                    ctx.stroke(mark, with: .color(Color(red: 0.749, green: 0.212, blue: 0.047)), // #BF360C
+                               lineWidth: max(2.5, stoneR * 0.10))
                 }
             }
         }

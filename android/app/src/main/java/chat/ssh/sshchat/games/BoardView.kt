@@ -329,22 +329,37 @@ class BoardView @JvmOverloads constructor(
         for (r in stars) for (c in stars) {
             canvas.drawCircle(ox + (c + 0.5f) * cell, oy + (r + 0.5f) * cell, cell * 0.08f, fillPaint)
         }
+        val stoneR = cell * 0.42f
         for (r in 0 until b.rows) {
             for (c in 0 until b.cols) {
                 val tok = b.at(r, c)
                 if (tok.isEmpty()) continue
                 val cx = ox + (c + 0.5f) * cell
                 val cy = oy + (r + 0.5f) * cell
+                // Always re-assert FILL: a leaked STROKE leaves wood showing through
+                // the stone center (reads as a yellow blob on every piece).
+                fillPaint.style = Paint.Style.FILL
                 fillPaint.color = if (tok == "B") Color.BLACK else Color.WHITE
-                canvas.drawCircle(cx, cy, cell * 0.42f, fillPaint)
+                canvas.drawCircle(cx, cy, stoneR, fillPaint)
                 if (tok == "W") {
                     fillPaint.style = Paint.Style.STROKE
                     fillPaint.color = Color.GRAY
                     fillPaint.strokeWidth = 1.5f
-                    canvas.drawCircle(cx, cy, cell * 0.42f, fillPaint)
+                    canvas.drawCircle(cx, cy, stoneR, fillPaint)
                     fillPaint.style = Paint.Style.FILL
                 }
-                if (b.isLast(r, c)) canvas.drawCircle(cx, cy, cell * 0.18f, lastPaint)
+                // Last move: amber disc + dark rim — same on black and white stones.
+                if (b.isLast(r, c)) {
+                    val markR = stoneR * 0.34f
+                    fillPaint.style = Paint.Style.FILL
+                    fillPaint.color = Color.parseColor("#FFC107")
+                    canvas.drawCircle(cx, cy, markR, fillPaint)
+                    fillPaint.style = Paint.Style.STROKE
+                    fillPaint.color = Color.parseColor("#BF360C")
+                    fillPaint.strokeWidth = (stoneR * 0.10f).coerceAtLeast(2.5f)
+                    canvas.drawCircle(cx, cy, markR, fillPaint)
+                    fillPaint.style = Paint.Style.FILL
+                }
             }
         }
     }

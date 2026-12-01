@@ -2626,19 +2626,25 @@ def _reversi_legal_moves(board: list[list[int]], player: int) -> list[tuple[int,
 def _reversi_render(
     board: list[list[int]], *, last: Optional[tuple[int, int]] = None
 ) -> list[str]:
-    # Same column geometry as gomoku/go: each cell is "{token:>2} " so the
-    # header digits sit above the stone glyphs (not left-shifted by one).
+    # Same geometry as gomoku/go: " # " / "(#)" so mobile parsers share one path.
+    # Bang marks ("!#") were easy to miss on black stones in graphical clients.
     hdr = "   " + "".join(f"{i:>2} " for i in range(1, REVERSI_SIZE + 1))
     lines = [hdr]
+    sym = {0: ".", 1: "#", 2: "o"}
     for row, cells in enumerate(board):
         tokens = []
         for col, cell in enumerate(cells):
-            token = "#" if cell == 1 else "o" if cell == 2 else "."
-            if last == (row, col):
-                token = f"!{token}"
-            tokens.append(f"{token:>2} ")
+            ch = sym[cell]
+            if last is not None and (row, col) == last:
+                tokens.append(f"({ch})")
+            else:
+                tokens.append(f" {ch} ")
         lines.append(f"{row + 1:>2} " + "".join(tokens))
-    lines.append("Legend: # Black  o White  . Empty  ! opponent last")
+    if last is not None:
+        lines.append(
+            f"  上一步：({last[0] + 1}, {last[1] + 1})  （行 列，1 起算，左上为 1,1）"
+        )
+    lines.append("Legend: # Black  o White  . Empty  ( ) last move")
     return lines
 
 
@@ -2866,13 +2872,13 @@ class ReversiGame(BoardDrawMixin):
 
     def show(self, conn=None) -> list[str]:
         black, white = self._score()
-        viewer = self.who_of(conn)
-        last = self._last if self._last is not None and (viewer is None or self._last_player != viewer) else None
+        # Always mark last move for every viewer (mobile/guest boards parse `!`).
+        # Hiding it from the mover made graphical clients look unmarked.
         lines = [
             f"reversi game ({self.state})  Black: {self.black_name}  White: {self.white_name or 'empty'}",
             f"Score: Black {black}, White {white}",
             *self._rating_lines(),
-            *_reversi_render(self.board, last=last),
+            *_reversi_render(self.board, last=self._last),
         ]
         if self.state == "playing":
             lines.append(self._turn_line())

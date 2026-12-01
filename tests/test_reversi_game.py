@@ -31,12 +31,22 @@ class ReversiGameTests(unittest.TestCase):
         _, _, second_done = self.game.try_move(self.white, "pass")
         self.assertTrue(second_done)
 
-    def test_show_marks_only_the_opponents_last_action(self):
+    def test_show_marks_last_move_for_both_players(self):
         self.assertEqual(self.game.try_move(self.black, "3 4")[0], [])
         black_view = "\n".join(self.game.show(self.black))
         white_view = "\n".join(self.game.show(self.white))
-        self.assertNotIn("!#", black_view)
-        self.assertIn("!#", white_view)
+        guest_view = "\n".join(self.game.show())
+        self.assertIn("(#)", black_view)
+        self.assertIn("(#)", white_view)
+        self.assertIn("(#)", guest_view)
+        self.assertIn("上一步：(3, 4)", black_view)
+
+    def test_show_marks_white_last_with_parens(self):
+        self.assertEqual(self.game.try_move(self.black, "3 4")[0], [])
+        self.assertEqual(self.game.try_move(self.white, "3 3")[0], [])
+        view = "\n".join(self.game.show(self.black))
+        self.assertIn("(o)", view)
+        self.assertIn("上一步：(3, 3)", view)
 
     def test_column_header_aligns_above_stones(self):
         from games import _reversi_render

@@ -175,23 +175,26 @@ enum GameParser {
         "蓝": "blue", "Blue": "blue",
     ]
 
-    private static func match(_ re: NSRegularExpression, _ s: String) -> [String]? {
-        let range = NSRange(s.startIndex..., in: s)
-        guard let m = re.firstMatch(in: s, range: range) else { return nil }
-        return (0..<m.numberOfRanges).compactMap { i -> String? in
-            guard let r = Range(m.range(at: i), in: s) else { return nil }
+    /// Keep a slot for every capture group. Unmatched alternatives are `""`
+    /// (NSNotFound), not omitted — dropping them shifts later groups and made
+    /// every stone/`#` look like a parenthesized last-move mark.
+    private static func groups(of m: NSTextCheckingResult, in s: String) -> [String] {
+        (0..<m.numberOfRanges).map { i -> String in
+            let nr = m.range(at: i)
+            guard nr.location != NSNotFound, let r = Range(nr, in: s) else { return "" }
             return String(s[r])
         }
     }
 
+    private static func match(_ re: NSRegularExpression, _ s: String) -> [String]? {
+        let range = NSRange(s.startIndex..., in: s)
+        guard let m = re.firstMatch(in: s, range: range) else { return nil }
+        return groups(of: m, in: s)
+    }
+
     private static func findAll(_ re: NSRegularExpression, _ s: String) -> [[String]] {
         let range = NSRange(s.startIndex..., in: s)
-        return re.matches(in: s, range: range).compactMap { m -> [String]? in
-            (0..<m.numberOfRanges).compactMap { i -> String? in
-                guard let r = Range(m.range(at: i), in: s) else { return nil }
-                return String(s[r])
-            }
-        }
+        return re.matches(in: s, range: range).map { groups(of: $0, in: s) }
     }
 
     private static func headerPlayers(_ header: String) -> [String: String] {
@@ -451,8 +454,20 @@ enum GameParser {
         return (cells, last, size, lastIdx)
     }
 
+    /// Fallback when board glyphs lost the mark: `上一步：(r, c)`.
+    private static func lastFromCoordLine(_ block: [String], size: Int, last: inout Set<Int>) {
+        guard last.isEmpty else { return }
+        guard let line = lastLineMatching(block, #"^(?:上一步|Last move)[：:]\s*\((\d+)\s*,\s*(\d+)\)"#),
+              let m = match(try! NSRegularExpression(pattern: #"\((\d+)\s*,\s*(\d+)\)"#), line),
+              m.count >= 3,
+              let r = Int(m[1]), let c = Int(m[2]) else { return }
+        let rr = r - 1, cc = c - 1
+        if rr >= 0, cc >= 0, rr < size, cc < size { last.insert(rr * size + cc) }
+    }
+
     private static func parseStones(_ kind: GameKind, _ state: String, _ block: [String]) -> GameSnapshot? {
-        guard let r = stoneRows(block, maxRows: 19) else { return nil }
+        guard var r = stoneRows(block, maxRows: 19) else { return nil }
+        lastFromCoordLine(block, size: r.size, last: &r.last)
         let (turnSide, turnName) = findTurn(block)
         var info: [String] = []
         if let k = lastLineMatching(block, #"^(贴目|Komi)[：:].*"#) { info.append(k) }
@@ -466,9 +481,12 @@ enum GameParser {
     }
 
     private static func parseReversi(_ state: String, _ block: [String]) -> GameSnapshot? {
-        guard let r = stoneRows(block, maxRows: 8) else { return nil }
+        guard var r = stoneRows(block, maxRows: 8) else { return nil }
+        lastFromCoordLine(block, size: r.size, last: &r.last)
         let (turnSide, turnName) = findTurn(block)
-        let info = [lastLineMatching(block, #"^(Score|比分)[：:].*"#)].compactMap { $0 }
+        var info: [String] = []
+        if let k = lastLineMatching(block, #"^(Score|比分)[：:].*"#) { info.append(k) }
+        if let k = lastLineMatching(block, #"^(上一步|Last move)[：:].*"#) { info.append(k) }
         return GameSnapshot(
             kind: .reversi, state: state, header: block[0].trimmingCharacters(in: .whitespaces),
             board: Board(rows: r.size, cols: r.size, cells: r.cells, last: r.last),
