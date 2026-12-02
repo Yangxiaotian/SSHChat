@@ -9,15 +9,18 @@ final class GameBoardModel: ObservableObject {
     @Published var snapshot: GameSnapshot?
     @Published var selected: (Int, Int)?
     @Published var highlights: Set<String> = []
-    @Published var statusText = "当前房间没有可识别的对局"
+    @Published var statusText = L("game.empty_short")
     @Published var msgText = ""
     @Published var selectedHand: String?
     @Published var selectedTarget: String?
     @Published var battleshipOrientH = true
     @Published var toast: String?
+    @Published var undoAskMessage: String?
+    @Published var undoAskPresented = false
 
     var myName = ""
     var onSend: ((String) -> Void)?
+    private var undoAskShowing = false
 
     private var buffer: [String] = []
     private var pendingStone: (Int, Int)?
@@ -60,8 +63,11 @@ final class GameBoardModel: ObservableObject {
         selectedTarget = nil
         highlights.removeAll()
         maximized = false
-        statusText = "当前房间没有可识别的对局"
+        statusText = L("game.empty_short")
         msgText = ""
+        undoAskShowing = false
+        undoAskPresented = false
+        undoAskMessage = nil
     }
 
     func feedLine(_ text: String) {
@@ -73,6 +79,7 @@ final class GameBoardModel: ObservableObject {
             statusText = t
             return
         }
+        maybeUndoAsk(t)
         if buffer.count >= 240 {
             buffer.removeFirst(min(40, buffer.count))
         }
@@ -83,7 +90,43 @@ final class GameBoardModel: ObservableObject {
             refreshSelection()
             updateStatus(parsed)
         } else if GameParser.detectHeader(t) != nil {
-            statusText = "棋盘 · \(parsed.kind.title)"
+            statusText = L("game.board_title", ["name": parsed.kind.title])
+        }
+    }
+
+    private func maybeUndoAsk(_ t: String) {
+        let selfAsk = t.range(of: #"已向 .+ 发起悔棋|Undo request sent|你已发起悔棋|You requested undo"#, options: [.regularExpression, .caseInsensitive]) != nil
+        let done = t.range(of: #"同意悔棋|拒绝了?.+悔棋|取消了悔棋|accepted undo|rejected .+undo|cancelled the undo|悔棋成功"#, options: [.regularExpression, .caseInsensitive]) != nil
+        let ask = t.range(of: #"请求悔棋|requests undo"#, options: [.regularExpression, .caseInsensitive]) != nil
+        if done || selfAsk {
+            undoAskShowing = false
+            undoAskPresented = false
+            undoAskMessage = nil
+            return
+        }
+        guard ask, !selfAsk, !undoAskShowing else { return }
+        undoAskShowing = true
+        undoAskMessage = t
+        undoAskPresented = true
+        if !visible { setVisible(true) }
+    }
+
+    func respondUndo(accept: Bool) {
+        undoAskShowing = false
+        undoAskPresented = false
+        undoAskMessage = nil
+        send(accept ? "/game undo accept" : "/game undo reject")
+        if accept {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.send("/game show")
+            }
+        }
+    }
+
+    static func supportsUndo(_ kind: GameKind) -> Bool {
+        switch kind {
+        case .xiangqi, .chess, .go, .gomoku, .doushou: return true
+        default: return false
         }
     }
 
@@ -103,7 +146,7 @@ final class GameBoardModel: ObservableObject {
 
     private func updateStatus(_ s: GameSnapshot?) {
         guard let s else {
-            statusText = "当前房间没有可识别的对局。可用 /game new <名称> 开局。"
+            statusText = L("game.empty")
             msgText = ""
             return
         }
@@ -115,31 +158,33 @@ final class GameBoardModel: ObservableObject {
 
     private func buildStatus(_ s: GameSnapshot) -> String {
         if s.isEnded {
-            var parts: [String] = ["\(s.kind.title) · 已结束"]
+            var parts: [String] = [L("game.ended_title", ["name": s.kind.title])]
             if let result = s.messages.first ?? s.info.first ?? s.hints.first, !result.isEmpty {
                 parts.append(result)
             }
-            parts.append("下方可开新局")
+            parts.append(L("game.new_below"))
             return parts.joined(separator: "  ·  ")
         }
-        var parts: [String] = ["\(s.kind.title) · \(s.state)"]
-        let seats = s.players.map { "\(sideZh($0.key))\($0.value)" }.joined(separator: "  ")
+        var parts: [String] = [L("game.kind_state", ["name": s.kind.title, "state": s.state])]
+        let seats = s.players.map { "\(sideLabel($0.key))\($0.value)" }.joined(separator: "  ")
         if !seats.isEmpty { parts.append(seats) }
-        if let n = s.turnName { parts.append("轮到 \(n)") }
-        else if let side = s.turnSide { parts.append("轮到 \(sideZh(side))") }
-        if let pot = s.fields["pot"] { parts.append("底池 \(pot)") }
+        if let n = s.turnName { parts.append(L("game.turn", ["name": n])) }
+        else if let side = s.turnSide {
+            parts.append(L("game.turn", ["name": String(sideLabel(side).dropLast())]))
+        }
+        if let pot = s.fields["pot"] { parts.append(L("game.pot", ["n": pot])) }
         if let stage = s.fields["stage"] { parts.append(stage) }
-        if let role = s.fields["role"] { parts.append("身份 \(role)") }
-        if let round = s.fields["round"] { parts.append("第 \(round) 轮") }
+        if let role = s.fields["role"] { parts.append(L("game.role", ["name": role])) }
+        if let round = s.fields["round"] { parts.append(L("game.round", ["n": round])) }
         return parts.joined(separator: "  ·  ")
     }
 
-    private func sideZh(_ side: String) -> String {
+    private func sideLabel(_ side: String) -> String {
         switch side {
-        case "red": return "红:"
-        case "black": return "黑:"
-        case "white": return "白:"
-        case "blue": return "蓝:"
+        case "red": return L("game.red")
+        case "black": return L("game.black")
+        case "white": return L("game.white")
+        case "blue": return L("game.blue")
         case "p1": return "P1:"
         case "p2": return "P2:"
         default: return "\(side):"
@@ -163,7 +208,7 @@ final class GameBoardModel: ObservableObject {
     func onBoardTap(r: Int, c: Int, primary: Bool) {
         guard let s = snapshot else { return }
         if s.isEnded {
-            toast = "对局已结束，请点下方开新局"
+            toast = L("game.ended_toast")
             return
         }
         switch s.kind {
@@ -178,7 +223,7 @@ final class GameBoardModel: ObservableObject {
     private func tapStone(_ s: GameSnapshot, _ r: Int, _ c: Int) {
         guard let b = s.board else { return }
         if !b.at(r, c).isEmpty && s.kind != .reversi {
-            toast = "该点已有棋子"
+            toast = L("game.occupied")
             return
         }
         let srv = displayToServer(s, r, c)
@@ -253,9 +298,9 @@ final class GameBoardModel: ObservableObject {
     private func tapBattleship(_ s: GameSnapshot, _ r: Int, _ c: Int, primary: Bool) {
         let row = r + 1, col = c + 1
         if s.isSetup {
-            guard primary else { toast = "布置阶段请点己方海域"; return }
+            guard primary else { toast = L("game.place_own"); return }
             guard battleshipShipIdx < battleshipShips.count else {
-                toast = "舰船已全部布置，点准备"
+                toast = L("game.ships_ready")
                 return
             }
             let ship = battleshipShips[battleshipShipIdx].0
@@ -265,7 +310,7 @@ final class GameBoardModel: ObservableObject {
             return
         }
         if s.isPlaying {
-            guard !primary else { toast = "开火请点对方海域"; return }
+            guard !primary else { toast = L("game.fire_enemy_short"); return }
             sendMove("fire \(row) \(col)")
         }
     }
@@ -294,7 +339,7 @@ final class GameBoardModel: ObservableObject {
         ["place carrier 1 1 h", "place battleship 3 1 h", "place cruiser 5 1 h",
          "place submarine 7 1 h", "place destroyer 9 1 h"].forEach { sendMove($0) }
         battleshipShipIdx = battleshipShips.count
-        toast = "已发送标准布置，点准备"
+        toast = L("game.placed_ready")
     }
 
     func autoSetupJunqi() {
@@ -313,7 +358,7 @@ final class GameBoardModel: ObservableObject {
                 i += 1
             }
         }
-        toast = "已发送标准布阵"
+        toast = L("game.deployed")
     }
 
     func afterSgs() {
@@ -346,11 +391,11 @@ struct GamePanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(model.snapshot.map { "\($0.kind.title) · \($0.state)" } ?? "棋盘")
+                Text(model.snapshot.map { L("game.kind_state", ["name": $0.kind.title, "state": $0.state]) } ?? L("game.board"))
                     .font(.subheadline.weight(.bold))
                     .foregroundColor(Color(red: 0.106, green: 0.369, blue: 0.125))
                 Spacer()
-                Button(fullscreen ? "还原" : "最大化") {
+                Button(fullscreen ? L("common.restore") : L("common.maximize")) {
                     if fullscreen {
                         model.maximized = false
                         dismiss()
@@ -363,7 +408,7 @@ struct GamePanelView: View {
                 .frame(minWidth: 56, minHeight: 44)
                 .contentShape(Rectangle())
                 if !fullscreen {
-                    Button("收起") { model.setVisible(false) }
+                    Button(L("game.collapse")) { model.setVisible(false) }
                         .font(.caption)
                         .foregroundColor(Color(red: 0.106, green: 0.369, blue: 0.125))
                 }
@@ -392,17 +437,23 @@ struct GamePanelView: View {
             RoundedRectangle(cornerRadius: fullscreen ? 0 : 10)
                 .stroke(fullscreen ? Color.clear : Color(white: 0.9), lineWidth: 1)
         )
-        .alert("确认认负？", isPresented: $confirmResign) {
-            Button("认负", role: .destructive) { model.send("/game resign") }
-            Button("取消", role: .cancel) {}
+        .alert(L("game.confirm_resign_title"), isPresented: $confirmResign) {
+            Button(L("game.resign"), role: .destructive) { model.send("/game resign") }
+            Button(L("common.cancel"), role: .cancel) {}
         } message: {
-            Text("认负后本局立刻结束，无法恢复。")
+            Text(L("game.confirm_resign_msg"))
         }
-        .alert("确认结束棋局？", isPresented: $confirmEnd) {
-            Button("结束", role: .destructive) { model.send("/game end") }
-            Button("取消", role: .cancel) {}
+        .alert(L("game.confirm_end_title"), isPresented: $confirmEnd) {
+            Button(L("game.end"), role: .destructive) { model.send("/game end") }
+            Button(L("common.cancel"), role: .cancel) {}
         } message: {
-            Text("结束后本局作废，无法恢复。")
+            Text(L("game.confirm_end_msg"))
+        }
+        .alert(L("game.undo_ask_title"), isPresented: $model.undoAskPresented) {
+            Button(L("game.undo_accept")) { model.respondUndo(accept: true) }
+            Button(L("game.undo_reject"), role: .destructive) { model.respondUndo(accept: false) }
+        } message: {
+            Text(model.undoAskMessage ?? L("game.undo_ask_msg"))
         }
     }
 
@@ -439,7 +490,7 @@ struct GamePanelView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: big ? .infinity : 280)
             if s.kind == .battleship, let b2 = s.board2 {
-                Text(s.isSetup ? "对方海域（布置阶段不可开火）" : "对方海域（点格子开火）")
+                Text(s.isSetup ? L("game.enemy_place_phase") : L("game.enemy_fire"))
                     .font(.caption2).foregroundColor(.secondary)
                 BoardCanvasView(
                     board: b2,
@@ -454,18 +505,18 @@ struct GamePanelView: View {
             actionScroll {
                 commonActions(s)
                 if s.isWaiting {
-                    chip("加入") { model.send("/game join") }
+                    chip(L("game.join")) { model.send("/game join") }
                 }
                 if s.isSetup && s.kind == .battleship {
-                    chip(model.battleshipOrientH ? "方向:横" : "方向:竖") {
+                    chip(model.battleshipOrientH ? L("game.orient_h") : L("game.orient_v")) {
                         model.battleshipOrientH.toggle()
                     }
-                    chip("一键布置") { model.autoPlaceBattleship() }
-                    chip("准备") { model.sendMove("ready") }
+                    chip(L("game.auto_place")) { model.autoPlaceBattleship() }
+                    chip(L("game.ready")) { model.sendMove("ready") }
                 }
                 if s.isSetup && s.kind == .junqi {
-                    chip("一键布阵") { model.autoSetupJunqi() }
-                    chip("准备") { model.sendMove("ready") }
+                    chip(L("game.auto_deploy")) { model.autoSetupJunqi() }
+                    chip(L("game.ready")) { model.sendMove("ready") }
                 }
             }
         }
@@ -479,10 +530,10 @@ struct GamePanelView: View {
         return VStack(alignment: .leading, spacing: 6) {
             if !s.seats.isEmpty { seatBar(s.seats) }
             if !s.community.isEmpty {
-                Text("公共牌").font(.caption2)
+                Text(L("game.community")).font(.caption2)
                 pokerCardRow(s.community)
             }
-            Text(concealed ? "手牌（闷牌）" : "手牌").font(.caption.weight(.semibold))
+            Text(concealed ? L("game.hand_hidden") : L("game.hand")).font(.caption.weight(.semibold))
             if concealed {
                 pokerBackRow(count: 3)
             } else if !s.hand.isEmpty {
@@ -491,25 +542,25 @@ struct GamePanelView: View {
             actionScroll {
                 commonActions(s)
                 if s.isWaiting {
-                    chip("开始") { model.sendMove("start") }
-                    chip("加入") { model.send("/game join") }
+                    chip(L("game.start")) { model.sendMove("start") }
+                    chip(L("game.join")) { model.send("/game join") }
                 }
                 if s.isPlaying {
                     if s.kind == .zjh {
-                        chip("看牌") { model.sendMove("look") }
-                        chip("跟注") { model.sendMove("follow") }
-                        chip("加注") { model.sendMove("raise") }
-                        chip("比牌") {
+                        chip(L("game.look")) { model.sendMove("look") }
+                        chip(L("game.follow")) { model.sendMove("follow") }
+                        chip(L("game.raise")) { model.sendMove("raise") }
+                        chip(L("game.compare")) {
                             if let t = model.selectedTarget { model.sendMove("compare \(t)") }
-                            else { model.toast = "先选目标" }
+                            else { model.toast = L("game.pick_target_first") }
                         }
                     } else {
-                        chip("过牌") { model.sendMove("check") }
-                        chip("跟注") { model.sendMove("call") }
-                        chip("加注") { model.sendMove("raise") }
-                        chip("全下") { model.sendMove("allin") }
+                        chip(L("game.check_pass")) { model.sendMove("check") }
+                        chip(L("game.follow")) { model.sendMove("call") }
+                        chip(L("game.raise")) { model.sendMove("raise") }
+                        chip(L("game.all_in")) { model.sendMove("allin") }
                     }
-                    chip("弃牌") { model.sendMove("fold") }
+                    chip(L("game.fold")) { model.sendMove("fold") }
                 }
             }
         }
@@ -553,22 +604,22 @@ struct GamePanelView: View {
         VStack(alignment: .leading, spacing: 6) {
             if !s.seats.isEmpty { seatBar(s.seats) }
             if !s.hand.isEmpty {
-                Text("手牌").font(.caption.weight(.semibold))
+                Text(L("game.hand")).font(.caption.weight(.semibold))
                 cardRow(s.hand, selectable: true)
             }
             actionScroll {
                 commonActions(s)
                 if s.isWaiting {
-                    chip("开始") { model.sendMove("start") }
-                    chip("加入") { model.send("/game join") }
+                    chip(L("game.start")) { model.sendMove("start") }
+                    chip(L("game.join")) { model.send("/game join") }
                 }
                 if s.isPlaying {
-                    chip("出牌") {
+                    chip(L("game.play")) {
                         if let h = model.selectedHand { model.sendMove("pick \(h)"); model.selectedHand = nil }
-                        else { model.toast = "先选手牌" }
+                        else { model.toast = L("game.pick_hand_first") }
                     }
                     ForEach(1...4, id: \.self) { row in
-                        chip("选行\(row)") { model.sendMove("row \(row)") }
+                        chip(L("game.pick_row", ["n": "\(row)"])) { model.sendMove("row \(row)") }
                     }
                 }
             }
@@ -581,7 +632,7 @@ struct GamePanelView: View {
         VStack(alignment: .leading, spacing: 6) {
             if !s.seats.isEmpty { seatBar(s.seats) }
             if !s.community.isEmpty {
-                Text("弃牌").font(.caption2)
+                Text(L("game.discard")).font(.caption2)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(Array(s.community.suffix(8).enumerated()), id: \.offset) { _, t in
@@ -592,10 +643,10 @@ struct GamePanelView: View {
                 }
             }
             if let melds = s.fields["melds"] {
-                Text("副露 \(melds)").font(.caption2).foregroundColor(.secondary)
+                Text(L("game.meld", ["n": melds])).font(.caption2).foregroundColor(.secondary)
             }
             if !s.hand.isEmpty {
-                Text("手牌").font(.caption.weight(.semibold))
+                Text(L("game.hand")).font(.caption.weight(.semibold))
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(Array(s.hand.enumerated()), id: \.offset) { _, t in
@@ -617,25 +668,25 @@ struct GamePanelView: View {
             actionScroll {
                 commonActions(s)
                 if s.isWaiting {
-                    chip("开始") { model.sendMove("start") }
-                    chip("加入") { model.send("/game join") }
+                    chip(L("game.start")) { model.sendMove("start") }
+                    chip(L("game.join")) { model.send("/game join") }
                 }
                 switch s.fields["canAct"] {
                 case "turn":
-                    chip("出牌") {
+                    chip(L("game.play")) {
                         if let h = model.selectedHand { model.sendMove("discard \(h)"); model.selectedHand = nil }
-                        else { model.toast = "先选手牌" }
+                        else { model.toast = L("game.pick_hand_first") }
                     }
-                    chip("杠") {
+                    chip(L("game.gang")) {
                         if let h = model.selectedHand { model.sendMove("gang \(h)") }
                         else { model.sendMove("gang") }
                     }
-                    chip("胡") { model.sendMove("hu") }
+                    chip(L("game.hu")) { model.sendMove("hu") }
                 case "claim":
-                    chip("碰") { model.sendMove("peng") }
-                    chip("杠") { model.sendMove("gang") }
-                    chip("胡") { model.sendMove("hu") }
-                    chip("过") { model.sendMove("pass") }
+                    chip(L("game.peng")) { model.sendMove("peng") }
+                    chip(L("game.gang")) { model.sendMove("gang") }
+                    chip(L("game.hu")) { model.sendMove("hu") }
+                    chip(L("game.skip")) { model.sendMove("pass") }
                 default: EmptyView()
                 }
             }
@@ -652,12 +703,12 @@ struct GamePanelView: View {
                     .font(.caption2).foregroundColor(.secondary).lineLimit(4)
             }
             if !s.hand.isEmpty {
-                Text("手牌").font(.caption.weight(.semibold))
+                Text(L("game.hand")).font(.caption.weight(.semibold))
                 cardRow(s.hand, selectable: true)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
-                    Text("目标:").font(.caption2)
+                    Text(L("game.target")).font(.caption2)
                     ForEach(s.seats.filter { $0.name != model.myName && $0.alive }) { seat in
                         chip(seat.name, selected: model.selectedTarget == seat.name) {
                             model.selectedTarget = seat.name
@@ -668,24 +719,24 @@ struct GamePanelView: View {
             actionScroll {
                 commonActions(s)
                 if s.isWaiting {
-                    chip("开始") { model.sendMove("开始"); model.send("/game show") }
-                    chip("加入") { model.send("/game join") }
+                    chip(L("game.start")) { model.sendMove("开始"); model.send("/game show") }
+                    chip(L("game.join")) { model.send("/game join") }
                 }
                 if s.isPlaying {
-                    chip("杀") {
-                        guard let t = model.selectedTarget else { model.toast = "先选目标"; return }
+                    chip(L("game.kill")) {
+                        guard let t = model.selectedTarget else { model.toast = L("game.pick_target_first"); return }
                         if let c = model.selectedHand { model.sendMove("杀 \(t) \(c)") }
                         else { model.sendMove("杀 \(t)") }
                         model.afterSgs()
                     }
-                    chip("闪") { model.sendMove("闪"); model.afterSgs() }
-                    chip("桃") { model.sendMove("桃"); model.afterSgs() }
-                    chip("决斗") {
-                        guard let t = model.selectedTarget else { model.toast = "先选目标"; return }
+                    chip(L("game.dodge")) { model.sendMove("闪"); model.afterSgs() }
+                    chip(L("game.peach")) { model.sendMove("桃"); model.afterSgs() }
+                    chip(L("game.duel")) {
+                        guard let t = model.selectedTarget else { model.toast = L("game.pick_target_first"); return }
                         model.sendMove("决斗 \(t)"); model.afterSgs()
                     }
-                    chip("过") { model.sendMove("过"); model.afterSgs() }
-                    chip("武将") { model.sendMove("武将") }
+                    chip(L("game.skip")) { model.sendMove("过"); model.afterSgs() }
+                    chip(L("game.generals")) { model.sendMove("武将") }
                 }
             }
         }
@@ -708,28 +759,28 @@ struct GamePanelView: View {
             actionScroll {
                 commonActions(s)
                 if s.isWaiting {
-                    chip("开始") { model.sendMove("start"); model.afterWolf() }
-                    chip("加入") { model.send("/game join") }
+                    chip(L("game.start")) { model.sendMove("start"); model.afterWolf() }
+                    chip(L("game.join")) { model.send("/game join") }
                 }
                 switch s.state.lowercased() {
                 case "night":
-                    chip("刀杀") {
-                        guard let t = model.selectedTarget else { model.toast = "先选目标"; return }
+                    chip(L("game.knife")) {
+                        guard let t = model.selectedTarget else { model.toast = L("game.pick_target_first"); return }
                         model.sendMove("kill \(t)"); model.afterWolf()
                     }
-                    chip("查验") {
-                        guard let t = model.selectedTarget else { model.toast = "先选目标"; return }
+                    chip(L("game.check")) {
+                        guard let t = model.selectedTarget else { model.toast = L("game.pick_target_first"); return }
                         model.sendMove("check \(t)"); model.afterWolf()
                     }
-                    chip("救人") { model.sendMove("save"); model.afterWolf() }
-                    chip("毒人") {
-                        guard let t = model.selectedTarget else { model.toast = "先选目标"; return }
+                    chip(L("game.save")) { model.sendMove("save"); model.afterWolf() }
+                    chip(L("game.poison")) {
+                        guard let t = model.selectedTarget else { model.toast = L("game.pick_target_first"); return }
                         model.sendMove("poison \(t)"); model.afterWolf()
                     }
-                    chip("过") { model.sendMove("pass"); model.afterWolf() }
+                    chip(L("game.skip")) { model.sendMove("pass"); model.afterWolf() }
                 case "day":
-                    chip("投票") {
-                        guard let t = model.selectedTarget else { model.toast = "先选目标"; return }
+                    chip(L("game.vote")) {
+                        guard let t = model.selectedTarget else { model.toast = L("game.pick_target_first"); return }
                         model.sendMove("vote \(t)"); model.afterWolf()
                     }
                 default: EmptyView()
@@ -742,11 +793,9 @@ struct GamePanelView: View {
 
     private var newGameList: [(String, String)] {
         [
-            ("xiangqi", "象棋"), ("chess", "国际象棋"), ("go", "围棋"), ("gomoku", "五子"),
-            ("doushou", "斗兽"), ("junqi", "军棋"), ("darkchess", "暗棋"), ("reversi", "黑白"),
-            ("battleship", "海战"), ("holdem", "德州"), ("zjh", "金花"), ("niutou", "牛头"),
-            ("mahjong", "麻将"), ("sanguo", "三国杀"), ("werewolf", "狼人"),
-        ]
+            "xiangqi", "chess", "go", "gomoku", "doushou", "junqi", "darkchess", "reversi",
+            "battleship", "holdem", "zjh", "niutou", "mahjong", "sanguo", "werewolf",
+        ].map { id in (id, L("game.chip.\(id)")) }
     }
 
     private var lobbyActions: some View {
@@ -754,8 +803,8 @@ struct GamePanelView: View {
             ForEach(newGameList, id: \.0) { id, label in
                 chip(label) { model.send("/game new \(id)") }
             }
-            chip("列表") { model.send("/game list") }
-            chip("加入") { model.send("/game join") }
+            chip(L("game.list")) { model.send("/game list") }
+            chip(L("game.join")) { model.send("/game join") }
         }
     }
 
@@ -763,17 +812,25 @@ struct GamePanelView: View {
 
     @ViewBuilder
     private func commonActions(_ s: GameSnapshot) -> some View {
-        chip("刷新") { model.send("/game show") }
-        chip("席位") { model.send("/game seats") }
-        if s.isPlaying { chip("认负") { confirmResign = true } }
-        if !s.isEnded { chip("结束") { confirmEnd = true } }
+        chip(L("game.refresh")) { model.send("/game show") }
+        chip(L("game.seats")) { model.send("/game seats") }
+        if s.isPlaying {
+            chip(L("game.resign")) { confirmResign = true }
+            if GameBoardModel.supportsUndo(s.kind) {
+                chip(L("game.undo")) {
+                    model.send("/game undo")
+                    model.toast = L("game.undo_sent")
+                }
+            }
+        }
+        if !s.isEnded { chip(L("game.end")) { confirmEnd = true } }
         if s.isEnded {
             ForEach(newGameList, id: \.0) { id, label in
                 chip(label) { model.send("/game new \(id)") }
             }
         }
         if (s.kind == .go || s.kind == .reversi) && s.isPlaying {
-            chip("停一手") { model.sendMove("pass") }
+            chip(L("game.pass")) { model.sendMove("pass") }
         }
     }
 

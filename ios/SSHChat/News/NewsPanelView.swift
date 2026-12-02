@@ -156,12 +156,19 @@ final class NewsPanelModel: ObservableObject {
 
 struct NewsPanelView: View {
     @ObservedObject var model: NewsPanelModel
+    var localeVersion: Int = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
-    private let cats: [(String, String)] = [
-        ("全部", ""), ("中文", "中文"), ("国际", "国际"), ("科技", "科技"),
-    ]
+    private var cats: [(String, String)] {
+        let _ = localeVersion
+        return [
+            (L("news.cat_all"), ""),
+            (L("news.cat_cn"), "中文"),
+            (L("news.cat_world"), "国际"),
+            (L("news.cat_tech"), "科技"),
+        ]
+    }
     private let accent = Color(red: 0.106, green: 0.369, blue: 0.125)
     private let textColor = Color(white: 0.17)
     private let sub = Color(white: 0.54)
@@ -169,18 +176,18 @@ struct NewsPanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("‹ 聊天") {
+                Button(L("common.back_chat")) {
                     model.hide()
                     dismiss()
                 }
-                .accessibilityLabel("返回聊天")
+                .accessibilityLabel(L("news.back_a11y"))
                 .foregroundStyle(accent)
                 Spacer()
-                Text("新闻")
+                Text(L("action.news"))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(textColor)
                 Spacer()
-                Button("刷新") { model.requestNews() }
+                Button(L("common.refresh")) { model.requestNews() }
                     .foregroundStyle(accent)
             }
             .padding(.horizontal, 14)

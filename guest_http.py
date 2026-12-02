@@ -77,6 +77,12 @@ _TEXTS = {
         "gshow": "刷新棋盘",
         "gresign": "认输",
         "gresign_sent": "已发送认输…",
+        "gundo": "悔棋",
+        "gundo_sent": "已请求悔棋，等对方同意…",
+        "gundo_ask_title": "对方请求悔棋",
+        "gundo_ask_msg": "是否同意撤销上一步？",
+        "gundo_accept": "同意",
+        "gundo_reject": "拒绝",
         "gpass": "停一手",
         "gnew": "开局",
         "ghint_stone": "点空位落子",
@@ -161,6 +167,12 @@ _TEXTS = {
         "gshow": "Refresh",
         "gresign": "Resign",
         "gresign_sent": "Resign sent…",
+        "gundo": "Undo",
+        "gundo_sent": "Undo requested — waiting…",
+        "gundo_ask_title": "Undo requested",
+        "gundo_ask_msg": "Allow undoing the last move?",
+        "gundo_accept": "Accept",
+        "gundo_reject": "Reject",
         "gpass": "Pass",
         "gnew": "New",
         "ghint_stone": "Tap an empty point to move",
@@ -314,6 +326,12 @@ def _ui_pack(lang: str, *, agent: bool = False) -> dict:
         "gshow": text["gshow"],
         "gresign": text["gresign"],
         "gresign_sent": text["gresign_sent"],
+        "gundo": text["gundo"],
+        "gundo_sent": text["gundo_sent"],
+        "gundo_ask_title": text["gundo_ask_title"],
+        "gundo_ask_msg": text["gundo_ask_msg"],
+        "gundo_accept": text["gundo_accept"],
+        "gundo_reject": text["gundo_reject"],
         "gpass": text["gpass"],
         "gnew": text["gnew"],
         "ghint_stone": text["ghint_stone"],
@@ -358,6 +376,11 @@ def _closed_page(handler: "BaseHTTPRequestHandler", lang: str, reason: str) -> N
 _GUEST_GAME_JS = r"""
 var gameBuf = [], snap = null, fromCell = null, gOpen = false, gDead = false, pendingPromo = null;
 var lastResult = '';
+var undoAskOpen = false;
+var UNDO_KINDS = {xiangqi:1, chess:1, go:1, gomoku:1, doushou:1};
+var UNDO_ASK_RE = /请求悔棋|requests undo/i;
+var UNDO_ASK_SELF_RE = /已向 .+ 发起悔棋|Undo request sent|你已发起悔棋|You requested undo/i;
+var UNDO_DONE_RE = /同意悔棋|拒绝了?.+悔棋|取消了悔棋|accepted undo|rejected .+undo|cancelled the undo|悔棋成功/i;
 var HEADERS = [
   ['xiangqi', /^xiangqi (?:对局)?[（(]([^）)]*)[）)]/],
   ['xiangqi', /^xiangqi 对局状态[：:]\s*(\S+)/],
@@ -395,6 +418,7 @@ function clearRoomGame(reason) {
   fromCell = null;
   lastResult = reason || '';
   hidePromo();
+  hideUndoAsk();
   if (gOpen) renderGame();
   else {
     var neu = document.getElementById('gnew');
@@ -434,11 +458,63 @@ function maybeGameNote(text) {
     clearRoomGame(t);
     return;
   }
+  maybeUndoAsk(t);
   if (!gOpen) return;
   if (markGameOver(t)) return;
   if (/不是对局|无需认|没有进行中|无法识别|无法走|不是你的回合|You are not|not one of the players|has not started|already ended/.test(t)) {
     gameNote(t);
   }
+}
+function supportsUndo(kind) {
+  return !!(kind && UNDO_KINDS[kind]);
+}
+function hideUndoAsk() {
+  undoAskOpen = false;
+  var box = document.getElementById('gundo');
+  if (!box) return;
+  box.style.display = 'none';
+  box.innerHTML = '';
+}
+function showUndoAsk(msg) {
+  if (undoAskOpen) return;
+  undoAskOpen = true;
+  if (!gOpen) setGameOpen(true);
+  var box = document.getElementById('gundo');
+  if (!box) {
+    if (window.confirm((L.gundo_ask_title || 'Undo') + '\n' + (msg || L.gundo_ask_msg || ''))) {
+      cmdGame('undo accept');
+    } else {
+      cmdGame('undo reject');
+    }
+    undoAskOpen = false;
+    return;
+  }
+  box.style.display = 'flex';
+  box.innerHTML = '';
+  var lab = document.createElement('span');
+  lab.textContent = (L.gundo_ask_title || 'Undo') + ' — ' + (msg || L.gundo_ask_msg || '');
+  box.appendChild(lab);
+  box.appendChild(btn(L.gundo_accept || 'Accept', function () {
+    hideUndoAsk();
+    cmdGame('undo accept');
+    setTimeout(function () { cmdGame('show'); }, 350);
+  }));
+  box.appendChild(btn(L.gundo_reject || 'Reject', function () {
+    hideUndoAsk();
+    cmdGame('undo reject');
+  }));
+  gameNote(msg || L.gundo_ask_msg || '');
+  try { fitBoard(); } catch (e) {}
+}
+function maybeUndoAsk(t) {
+  if (UNDO_DONE_RE.test(t) || UNDO_ASK_SELF_RE.test(t)) {
+    hideUndoAsk();
+    if (UNDO_ASK_SELF_RE.test(t) || /已请求悔棋|waiting/i.test(t)) gameNote(t);
+    return;
+  }
+  if (!UNDO_ASK_RE.test(t)) return;
+  if (UNDO_ASK_SELF_RE.test(t)) return;
+  showUndoAsk(t);
 }
 function cmdGame(rest) {
   if (!ws || ws.readyState !== 1 || gDead) {
@@ -916,7 +992,7 @@ function setGameOpen(on) {
   if (gOpen) setTimeout(fitBoard, 0);
 }
 function chromeH() {
-  var n = 0, ids = ['ghead', 'gacts', 'gnew', 'gpromo', 'ghint'];
+  var n = 0, ids = ['ghead', 'gacts', 'gnew', 'gpromo', 'gundo', 'ghint'];
   for (var i = 0; i < ids.length; i++) {
     var el = document.getElementById(ids[i]);
     if (!el || el.className === 'hid' || el.style.display === 'none') continue;
@@ -1098,6 +1174,12 @@ function renderGame() {
     cmdGame('resign');
     setTimeout(function () { cmdGame('show'); }, 350);
   }));
+  if (snap && !isEnded(snap) && supportsUndo(snap.kind)) {
+    acts.appendChild(btn(L.gundo || 'Undo', function () {
+      cmdGame('undo');
+      gameNote(L.gundo_sent || L.gundo || '');
+    }));
+  }
   /* Match mobile: go + reversi expose pass (停一手). */
   if (snap && !isEnded(snap) && (snap.kind === 'go' || snap.kind === 'reversi'))
     acts.appendChild(btn(L.gpass, function () { cmdGame('move pass'); }));
@@ -1284,9 +1366,10 @@ button {{ padding:.55rem .7rem; font-size:15px; }}
 #ghead {{ display:flex; align-items:center; gap:.6rem; padding:.4rem .7rem; flex-shrink:0; }}
 #gstat {{ flex:1; font-size:13px; color:#333; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
 #gbody {{ display:none; padding:0 .7rem .7rem; }}
-#gacts, #gnew, #gpromo {{ display:flex; flex-wrap:wrap; gap:.35rem; margin-bottom:.45rem; flex-shrink:0; align-items:center; }}
-#gpromo {{ display:none; }}
-#gacts button, #gnew button, #gpromo button, #gtog {{ padding:.45rem .7rem; font-size:14px; }}
+#gacts, #gnew, #gpromo, #gundo {{ display:flex; flex-wrap:wrap; gap:.35rem; margin-bottom:.45rem; flex-shrink:0; align-items:center; }}
+#gpromo, #gundo {{ display:none; }}
+#gundo {{ background:#fff8e1; border:1px solid #ffe082; border-radius:8px; padding:.45rem .55rem; }}
+#gacts button, #gnew button, #gpromo button, #gundo button, #gtog {{ padding:.45rem .7rem; font-size:14px; }}
 #gboard {{ overflow:auto; max-height:52vh; width:100%; max-width:100%; box-sizing:border-box; background:#ccc; border-collapse:collapse; }}
 #gboard td {{ padding:0; }}
 #gboard button {{ display:block; box-sizing:border-box; width:100%; height:100%; margin:0; padding:0; font-size:12px; line-height:1; overflow:hidden; white-space:nowrap; touch-action:manipulation; background:#fff; color:#111; border:1px solid #999; }}
@@ -1356,6 +1439,7 @@ button {{ padding:.55rem .7rem; font-size:15px; }}
         <div id="gacts"></div>
         <div id="gnew"></div>
         <div id="gpromo"></div>
+        <div id="gundo"></div>
         <div id="gboard"></div>
         <div id="ghint"></div>
       </div>

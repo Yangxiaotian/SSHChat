@@ -33,6 +33,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import chat.ssh.sshchat.UiStrings
 import androidx.appcompat.app.AlertDialog
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -167,10 +168,19 @@ class LibraryReaderView @JvmOverloads constructor(
 
     fun isActive(): Boolean = mode != Mode.HIDDEN
 
+    fun applyLocale() {
+        catalogBack.text = UiStrings.t("common.back_chat")
+        catalogTitle.text = UiStrings.t("library.title")
+        catalogRefresh.text = UiStrings.t("common.refresh")
+        searchInput.hint = UiStrings.t("library.search_hint")
+        if (mode != Mode.HIDDEN) renderCatalog()
+    }
+
     fun isReading(): Boolean = mode == Mode.READING
 
     /** Open the catalog and ask the server for it. */
     fun openCatalog() {
+        applyLocale()
         showMode(Mode.CATALOG)
         requestCatalog()
     }
@@ -557,19 +567,19 @@ class LibraryReaderView @JvmOverloads constructor(
         catalogHeader.gravity = Gravity.CENTER_VERTICAL
         catalogHeader.minimumHeight = dp(52)
         catalogBack.apply {
-            text = "‹ 聊天"
+            text = UiStrings.t("common.back_chat")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             setOnClickListener { hide() }
         }
         catalogTitle.apply {
-            text = "图书馆"
+            text = UiStrings.t("library.title")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
         catalogRefresh.apply {
-            text = "刷新"
+            text = UiStrings.t("common.refresh")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             setOnClickListener { requestCatalog() }
@@ -582,7 +592,7 @@ class LibraryReaderView @JvmOverloads constructor(
         catalogPane.addView(catalogHeader)
 
         searchInput.apply {
-            hint = "搜索书名 / 格式"
+            hint = UiStrings.t("library.search_hint")
             setSingleLine()
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -627,22 +637,22 @@ class LibraryReaderView @JvmOverloads constructor(
         }
         catalogSummary.text = when {
             books.isEmpty() && catalogNotes.isNotEmpty() -> catalogNotes.joinToString("\n")
-            books.isEmpty() -> "正在获取书目…"
-            terms.isNotEmpty() -> "找到 ${shown.size} / ${books.size} 本"
-            else -> "共 ${books.size} 本 · 点击书名开始阅读，书签自动保存"
+            books.isEmpty() -> UiStrings.t("library.fetching")
+            terms.isNotEmpty() -> UiStrings.t("library.found", "shown" to shown.size, "total" to books.size)
+            else -> UiStrings.t("library.count", "n" to books.size)
         }
         catalogSummary.setTextColor(t.sub)
 
         val reading = if (terms.isEmpty()) books.filter { it.bookmarkPage != null } else emptyList()
         if (reading.isNotEmpty()) {
-            catalogList.addView(sectionLabel("继续阅读"))
+            catalogList.addView(sectionLabel(UiStrings.t("library.continue")))
             reading.forEach { catalogList.addView(bookRow(it, highlight = true)) }
-            catalogList.addView(sectionLabel("全部图书"))
+            catalogList.addView(sectionLabel(UiStrings.t("library.all_books")))
         }
         shown.forEach { catalogList.addView(bookRow(it, highlight = false)) }
         if (books.isNotEmpty() && shown.isEmpty()) {
             catalogList.addView(TextView(context).apply {
-                text = "没有匹配的图书"
+                text = UiStrings.t("library.no_match")
                 setTextColor(t.sub)
                 gravity = Gravity.CENTER
                 setPadding(0, dp(32), 0, dp(32))

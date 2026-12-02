@@ -29,7 +29,7 @@ final class ChatViewModel: ObservableObject {
     @Published var sshPort = ""
     @Published var draft = ""
     @Published var entries: [ChatEntry] = []
-    @Published var status = "未连接"
+    @Published var status = L("status.disconnected")
     @Published var connected = false
     @Published var busy = false
     @Published var keys: DeviceKeyStore.Keys
@@ -74,6 +74,7 @@ final class ChatViewModel: ObservableObject {
     }
     @Published var libraryVisible = false
     @Published var newsVisible = false
+    @Published private(set) var localeVersion = 0
     let gameBoard = GameBoardModel()
     let libraryReader = LibraryReaderModel()
     let newsPanel = NewsPanelModel()
@@ -133,6 +134,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     init() {
+        _ = UiLocale.load()
         keys = DeviceKeyStore.getOrCreate()
         if let u = UserDefaults.standard.string(forKey: "sshchat.username"), !u.isEmpty {
             username = u
@@ -150,7 +152,7 @@ final class ChatViewModel: ObservableObject {
         libraryReader.onSend = { [weak self] cmd in
             guard let self else { return false }
             guard self.connected else {
-                self.toast = "连接已断开，请稍候重连"
+                self.toast = L("toast.disconnected_retry")
                 return false
             }
             Task { try? await self.session.send(cmd) }
@@ -159,7 +161,7 @@ final class ChatViewModel: ObservableObject {
         newsPanel.onSend = { [weak self] cmd in
             guard let self else { return false }
             guard self.connected else {
-                self.toast = "连接已断开，请稍候重连"
+                self.toast = L("toast.disconnected_retry")
                 return false
             }
             // prompt_toolkit treats CR as Enter; LF-only sometimes sits in the prompt.
@@ -169,7 +171,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func toggleGamePanel() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         gameBoard.myName = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let show = !gamePanelVisible
         gamePanelVisible = show
@@ -211,6 +213,20 @@ final class ChatViewModel: ObservableObject {
         return out
     }
 
+    private var suggestWorkItem: DispatchWorkItem?
+
+    func scheduleSuggestions() {
+        suggestWorkItem?.cancel()
+        let snapshot = draft
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.draft == snapshot else { return }
+            self.refreshSuggestions()
+        }
+        suggestWorkItem = work
+        // Next runloop: "/" appears in the field before chips rebuild.
+        DispatchQueue.main.async(execute: work)
+    }
+
     func refreshSuggestions() {
         suggestions = draft.hasPrefix("/")
             ? Array(CommandCompletions.completions(draft, rooms: knownRooms, users: completionUsers).prefix(12))
@@ -220,34 +236,70 @@ final class ChatViewModel: ObservableObject {
     func applySuggestion(_ chosen: String) {
         let fill = chosen.hasSuffix(" ") ? chosen : "\(chosen) "
         draft = fill
-        refreshSuggestions()
+        scheduleSuggestions()
     }
 
     func insertSlash() {
         draft += "/"
-        refreshSuggestions()
+        // onChange also schedules; keep this so slash works even if onChange is coalesced.
+        scheduleSuggestions()
     }
 
     func applyTab() {
         if let next = CommandCompletions.applyTab(draft, rooms: knownRooms, users: completionUsers) {
             draft = next
         }
-        refreshSuggestions()
+        scheduleSuggestions()
     }
 
     func replyToPm(_ nick: String) {
         setSendTarget(.user(nick))
-        toast = "已切换为私聊 \(nick)"
+        toast = L("status.pm_switched", ["nick": nick])
     }
 
     var keyHint: String {
+        let file = DeviceKeyStore.durableName
         if keys.freshlyGenerated {
-            return "已生成新密钥，并备份到「文件/SSHChat/\(DeviceKeyStore.durableName)」。重装后一般会自动恢复；若变成新钥，点「从备份文件恢复密钥」。"
+            return L("login.key_hint_new", ["file": file])
         }
         if keys.restoredFromBackup {
-            return "已恢复上次密钥，公钥不变，通常无需重新登记。"
+            return L("login.key_hint_restored")
         }
-        return "本机密钥已存在；备份：App 文件/SSHChat。重装可自动恢复，或点下方手动恢复。"
+        return L("login.key_hint_existing", ["file": file])
+    }
+
+    var langToggleLabel: String {
+        UiLocale.current == .zh ? L("lang.button_to_en") : L("lang.button_to_zh")
+    }
+
+    func toggleUiLocale() {
+        UiLocale.toggle()
+        localeVersion += 1
+        if !connected {
+            status = L("status.disconnected")
+        }
+        if connected {
+            sendServerLang()
+        }
+    }
+
+    private func sendServerLang() {
+        Task { try? await session.send("/lang \(UiLocale.current.code)") }
+    }
+
+    private static func displaySessionStatus(_ s: String) -> String {
+        if s.hasPrefix("已连接") {
+            let rest = String(s.dropFirst("已连接".count)).trimmingCharacters(in: .whitespaces)
+            return rest.isEmpty ? L("status.connected") : L("status.connected_host", ["host": rest])
+        }
+        if s.lowercased().hasPrefix("connected") {
+            let rest = String(s.dropFirst("connected".count)).trimmingCharacters(in: .whitespaces)
+            return rest.isEmpty ? L("status.connected") : L("status.connected_host", ["host": rest])
+        }
+        if s.hasPrefix("连接中") {
+            return L("status.connecting")
+        }
+        return s
     }
 
     func bumpFont(_ delta: CGFloat) {
@@ -257,7 +309,7 @@ final class ChatViewModel: ObservableObject {
 
     func copyPubkey() {
         UIPasteboard.general.string = keys.publicOpenSshLine
-        toast = "公钥已复制"
+        toast = L("toast.pubkey_copied")
     }
 
     func importKey(from url: URL) {
@@ -266,27 +318,27 @@ final class ChatViewModel: ObservableObject {
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
             let data = try Data(contentsOf: url)
             keys = try DeviceKeyStore.importFromData(data)
-            toast = "密钥已恢复，公钥与重装前相同"
+            toast = L("toast.key_restored")
         } catch {
-            toast = "恢复失败: \(error.localizedDescription)"
+            toast = L("toast.restore_failed", ["error": error.localizedDescription])
         }
     }
 
     func connect(clearChat: Bool = true) {
         let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !user.isEmpty else {
-            toast = "请填写 Linux 用户名"
+            toast = L("toast.user_required")
             onConnectedOnce = nil
             return
         }
         let host = sshHost.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !host.isEmpty else {
-            toast = "请填写 SSH 主机"
+            toast = L("toast.host_required")
             onConnectedOnce = nil
             return
         }
         guard let port = AppConfig.parsePort(sshPort) else {
-            toast = "SSH 端口必须是 1–65535 的数字"
+            toast = L("toast.port_invalid")
             onConnectedOnce = nil
             return
         }
@@ -300,7 +352,7 @@ final class ChatViewModel: ObservableObject {
             entries.removeAll()
             appendText("[*] connecting…")
         }
-        status = "连接中…"
+        status = L("status.connecting")
         UIApplication.shared.isIdleTimerDisabled = true
 
         Task {
@@ -315,15 +367,17 @@ final class ChatViewModel: ObservableObject {
                     },
                     onStatus: { [weak self] s in
                         Task { @MainActor in
-                            self?.status = s
-                            if s.hasPrefix("已连接") {
-                                self?.reconnectAttempt = 0
-                                self?.connected = true
-                                self?.busy = false
-                                self?.sendTarget = SendTargetStore.loadTarget()
-                                self?.refreshOnlineUsers()
-                                let once = self?.onConnectedOnce
-                                self?.onConnectedOnce = nil
+                            guard let self else { return }
+                            self.status = Self.displaySessionStatus(s)
+                            if s.hasPrefix("已连接") || s.lowercased().hasPrefix("connected") {
+                                self.reconnectAttempt = 0
+                                self.connected = true
+                                self.busy = false
+                                self.sendTarget = SendTargetStore.loadTarget()
+                                self.refreshOnlineUsers()
+                                self.sendServerLang()
+                                let once = self.onConnectedOnce
+                                self.onConnectedOnce = nil
                                 once?()
                             }
                         }
@@ -335,14 +389,16 @@ final class ChatViewModel: ObservableObject {
                             self.connected = false
                             UIApplication.shared.isIdleTimerDisabled = false
                             if self.mediaPickerOpen {
-                                self.status = "拍照/选图中（返回后自动重连）…"
+                                self.status = L("status.media_picker")
                                 return
                             }
                             if self.userDisconnectRequested || !self.wantSession {
-                                self.status = reason.map { "断开：\($0)" } ?? "已断开"
+                                self.status = reason.map { L("status.disconnect_err", ["error": $0]) }
+                                    ?? L("status.disconnected_named")
                                 return
                             }
-                            self.status = reason.map { "断开：\($0)" } ?? "已断开"
+                            self.status = reason.map { L("status.disconnect_err", ["error": $0]) }
+                                ?? L("status.disconnected_named")
                             self.scheduleReconnect(reason: reason)
                         }
                     }
@@ -353,7 +409,7 @@ final class ChatViewModel: ObservableObject {
                 busy = false
                 UIApplication.shared.isIdleTimerDisabled = false
                 onConnectedOnce = nil
-                status = "连接失败：\(error.localizedDescription)"
+                status = L("status.connect_failed", ["error": error.localizedDescription])
                 if wantSession && !userDisconnectRequested && !mediaPickerOpen {
                     scheduleReconnect(reason: error.localizedDescription)
                 }
@@ -387,7 +443,7 @@ final class ChatViewModel: ObservableObject {
             connected = false
             busy = false
             UIApplication.shared.isIdleTimerDisabled = false
-            status = "未连接"
+            status = L("status.disconnected")
         }
     }
 
@@ -402,8 +458,9 @@ final class ChatViewModel: ObservableObject {
         let attempt = min(reconnectAttempt, 6)
         let delay = min(60.0, Double(1 << attempt))
         reconnectAttempt = attempt + 1
-        status = reason.map { "断开：\($0)，\(Int(delay))s 后重连…" }
-            ?? "已断开，\(Int(delay))s 后重连…"
+        let sec = String(Int(delay))
+        status = reason.map { L("status.disconnect_err_retry", ["error": $0, "sec": sec]) }
+            ?? L("status.reconnect_in", ["sec": sec])
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -473,28 +530,28 @@ final class ChatViewModel: ObservableObject {
     }
 
     func startCanvas() {
-        guard connected else { toast = "请先连接"; return }
-        appendText("[*] 正在创建共享画板…（/canvas）")
+        guard connected else { toast = L("toast.connect_first"); return }
+        appendText(L("line.canvas_creating"))
         expectingOwnCanvas = true
         Task { try? await session.send("/canvas") }
     }
 
     func startClock() {
-        guard connected else { toast = "请先连接"; return }
-        appendText("[*] 正在开启棋钟…（/clock）")
+        guard connected else { toast = L("toast.connect_first"); return }
+        appendText(L("line.clock_creating"))
         Task { try? await session.send("/clock") }
     }
 
     func startGuest() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         showGuestMenu = true
     }
 
     func sendGuest(minutes: Int) {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         let mins = min(60, max(1, minutes))
         let cmd = "/guest \(mins)"
-        appendText("[*] 正在生成访客临时链接…（\(cmd)）")
+        appendText(L("line.guest_creating", ["cmd": cmd]))
         CommandUsage.record("/guest")
         Task { try? await session.send(cmd) }
     }
@@ -507,34 +564,34 @@ final class ChatViewModel: ObservableObject {
     func sendGuestCustom() {
         let raw = guestMinutesDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let n = Int(raw), (1...60).contains(n) else {
-            toast = "请填写 1～60 的整数分钟"
+            toast = L("toast.minutes_invalid")
             return
         }
         sendGuest(minutes: n)
     }
 
     func startAgent() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         showAgentMenu = true
     }
 
     func sendAgent(minutes: Int) {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         pendingAgentMinutes = min(60, max(1, minutes))
         agentPasswordDraft = ""
         showAgentPassword = true
     }
 
     func confirmAgentPassword() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         let pw = agentPasswordDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !pw.isEmpty else {
-            toast = "请填写 Agent 密码"
+            toast = L("toast.agent_password_required")
             return
         }
         let mins = pendingAgentMinutes
         let cmd = "/agent \(pw) \(mins)"
-        appendText("[*] 正在生成 Agent 临时链接…（/agent *** \(mins)）")
+        appendText(L("line.agent_creating", ["mins": "\(mins)"]))
         CommandUsage.record("/agent")
         agentPasswordDraft = ""
         Task { try? await session.send(cmd) }
@@ -555,34 +612,34 @@ final class ChatViewModel: ObservableObject {
     }
 
     func openPollMenu() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         showPollMenu = true
     }
 
     func startPollCreate() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         pollQuestion = ""
         pollOptions = [PollOptionDraft(), PollOptionDraft()]
         showPollEditor = true
     }
 
     func viewCurrentPoll() {
-        guard connected else { toast = "请先连接"; return }
-        appendText("[*] 查看当前投票…（/poll）")
+        guard connected else { toast = L("toast.connect_first"); return }
+        appendText(L("line.poll_view"))
         CommandUsage.record("/poll")
         Task { try? await session.send("/poll") }
     }
 
     func closeCurrentPoll() {
-        guard connected else { toast = "请先连接"; return }
-        appendText("[*] 结束投票…（/poll close）")
+        guard connected else { toast = L("toast.connect_first"); return }
+        appendText(L("line.poll_close"))
         CommandUsage.record("/poll close")
         Task { try? await session.send("/poll close") }
     }
 
     func addPollOption() {
         guard pollOptions.count < 8 else {
-            toast = "最多 8 个选项"
+            toast = L("toast.poll_max_options")
             return
         }
         pollOptions.append(PollOptionDraft())
@@ -594,16 +651,16 @@ final class ChatViewModel: ObservableObject {
     }
 
     func submitPoll() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         let q = pollQuestion
             .replacingOccurrences(of: "|", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if q.isEmpty {
-            toast = "请填写问题"
+            toast = L("toast.poll_question_required")
             return
         }
         if q.count > 120 {
-            toast = "问题过长（最多 120 字）"
+            toast = L("toast.poll_question_long")
             return
         }
         var opts: [String] = []
@@ -613,43 +670,43 @@ final class ChatViewModel: ObservableObject {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if t.isEmpty { continue }
             if t.count > 60 {
-                toast = "选项过长（最多 60 字）"
+                toast = L("toast.poll_option_long")
                 return
             }
             opts.append(t)
         }
         guard opts.count >= 2 else {
-            toast = "至少需要 2 个选项"
+            toast = L("toast.poll_min_options")
             return
         }
         let body = ([q] + opts).joined(separator: " | ")
         let cmd = "/poll new \(body)"
-        appendText("[*] 正在发起投票…")
+        appendText(L("line.poll_creating"))
         CommandUsage.record("/poll new")
         showPollEditor = false
         Task { try? await session.send(cmd) }
     }
 
     func startPiano() {
-        guard connected else { toast = "请先连接"; return }
-        appendText("[*] 正在开启房间钢琴…（/piano）")
+        guard connected else { toast = L("toast.connect_first"); return }
+        appendText(L("line.piano_creating"))
         expectingOwnPiano = true
         Task { try? await session.send("/piano") }
     }
 
     func startMusic() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         if MusicPlayback.shared.hasSession, let url = MusicPlayback.shared.pageURLString {
             MusicPlayback.shared.setPanelOpen(true)
             webInvite = WebInvitePayload(
-                title: "点歌",
+                title: L("web.title.music"),
                 url: url,
                 key: MusicPlayback.shared.key,
                 isMusic: SecureInvite.supportsNativeMusicPlayer(url)
             )
             return
         }
-        appendText("[*] 正在打开点歌…（/music play）")
+        appendText(L("line.music_creating"))
         CommandUsage.record("/music play")
         Task { try? await session.send("/music play") }
     }
@@ -661,21 +718,21 @@ final class ChatViewModel: ObservableObject {
     }
 
     func startPadEdit() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         if pendingPadEdit {
-            toast = "正在打开便签…"
+            toast = L("toast.pad_opening")
             return
         }
         pendingPadEdit = true
-        appendText("[*] 正在打开房间便签…（/pad）")
+        appendText(L("line.pad_creating"))
         padEditWaitTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self, self.pendingPadEdit else { return }
                 self.pendingPadEdit = false
-                self.toast = "打开便签超时"
-                self.appendText("[*] 打开便签超时")
+                self.toast = L("toast.pad_timeout")
+                self.appendText(L("line.pad_timeout"))
             }
         }
         Task { try? await session.send("/pad dump") }
@@ -715,7 +772,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func sendSlashCommand(_ command: String) {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cmd.isEmpty else { return }
         CommandUsage.record(cmd)
@@ -723,7 +780,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func openLibrary() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         CommandUsage.record("/library")
         newsVisible = false
         newsPanel.hide()
@@ -732,7 +789,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func openNews() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         CommandUsage.record("/news")
         libraryVisible = false
         libraryReader.hide()
@@ -746,7 +803,7 @@ final class ChatViewModel: ObservableObject {
 
     func beginSendFile(_ url: URL) {
         guard connected || onConnectedOnce != nil else {
-            toast = "请先连接"
+            toast = L("toast.connect_first")
             return
         }
         pendingUpload = url
@@ -794,7 +851,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func pickAndSendFile() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         if pendingUpload != nil { toast = "已有文件正在上传，请稍候"; return }
         mediaPickerOpen = true
         fileImportKind = .media
@@ -807,7 +864,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func openPhotoMenu() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         if pendingUpload != nil { toast = "已有文件正在上传，请稍候"; return }
         showPhotoMenu = true
     }
@@ -818,7 +875,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func launchCameraVideo() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         if pendingUpload != nil { toast = "已有文件正在上传，请稍候"; return }
         mediaPickerOpen = true
         showCameraVideo = true
@@ -875,7 +932,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func voicePressBegan() {
-        guard connected else { toast = "请先连接"; return }
+        guard connected else { toast = L("toast.connect_first"); return }
         if pendingUpload != nil { toast = "已有文件正在上传，请稍候"; return }
         if recording { return }
         voiceFingerDown = true
@@ -998,8 +1055,8 @@ final class ChatViewModel: ObservableObject {
                 padEditorText = text
                 showPadEditor = true
             } else {
-                toast = "便签数据无效"
-                appendText("[*] 便签数据无效")
+                toast = L("toast.pad_invalid")
+                appendText(L("line.pad_invalid"))
             }
             return
         }
@@ -1055,7 +1112,7 @@ final class ChatViewModel: ObservableObject {
                     if showing {
                         if webInvite?.url != open.url {
                             webInvite = WebInvitePayload(
-                                title: "房间钢琴",
+                                title: L("web.title.piano"),
                                 url: open.url,
                                 key: open.key,
                                 isCanvas: true,
@@ -1072,13 +1129,13 @@ final class ChatViewModel: ObservableObject {
                 let sameNickOtherDevice = !own && !creator.isEmpty && !me.isEmpty
                     && creator.caseInsensitiveCompare(me) == .orderedSame
                 if sameNickOtherDevice {
-                    appendText("[*] 同账号另一端已打开钢琴（本机不重复打开）")
+                    appendText(L("line.piano_other"))
                     appendText("[*] \(open.url)")
                     appendText("[*] 密钥: \(open.key)")
                 } else {
-                    appendText("[*] 打开房间钢琴…")
+                    appendText(L("line.piano_open"))
                     webInvite = WebInvitePayload(
-                        title: "房间钢琴",
+                        title: L("web.title.piano"),
                         url: open.url,
                         key: open.key,
                         isCanvas: true,
@@ -1111,9 +1168,9 @@ final class ChatViewModel: ObservableObject {
                 // URLSession (native) can't reach LAN http without Local Network
                 // permission; WKWebView can — same path Android uses.
                 let native = SecureInvite.supportsNativeMusicPlayer(open.url)
-                appendText(native ? "[*] 打开点歌…" : "[*] 打开点歌（网页）…")
+                appendText(L("line.music_open"))
                 webInvite = WebInvitePayload(
-                    title: "点歌",
+                    title: L("web.title.music"),
                     url: open.url,
                     key: open.key,
                     isCanvas: false,
@@ -1287,53 +1344,53 @@ private struct GuestAgentInviteDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog("临时聊天时长", isPresented: $model.showGuestMenu, titleVisibility: .visible) {
-                Button("5 分钟") { model.sendGuest(minutes: 5) }
-                Button("10 分钟") { model.sendGuest(minutes: 10) }
-                Button("15 分钟") { model.sendGuest(minutes: 15) }
-                Button("30 分钟") { model.sendGuest(minutes: 30) }
-                Button("60 分钟") { model.sendGuest(minutes: 60) }
-                Button("自定义…") {
+            .confirmationDialog(L("guest.title"), isPresented: $model.showGuestMenu, titleVisibility: .visible) {
+                Button(L("guest.m5")) { model.sendGuest(minutes: 5) }
+                Button(L("guest.m10")) { model.sendGuest(minutes: 10) }
+                Button(L("guest.m15")) { model.sendGuest(minutes: 15) }
+                Button(L("guest.m30")) { model.sendGuest(minutes: 30) }
+                Button(L("guest.m60")) { model.sendGuest(minutes: 60) }
+                Button(L("common.custom")) {
                     Task {
                         try? await Task.sleep(nanoseconds: 350_000_000)
                         model.openGuestCustom()
                     }
                 }
-                Button("取消", role: .cancel) {}
+                Button(L("common.cancel"), role: .cancel) {}
             } message: {
-                Text("对方进入后开始倒计时，最长 60 分钟")
+                Text(L("guest.message"))
             }
-            .alert("自定义分钟", isPresented: $model.showGuestCustom) {
-                TextField("1～60", text: $model.guestMinutesDraft)
+            .alert(L("guest.custom_title"), isPresented: $model.showGuestCustom) {
+                TextField(L("guest.minutes_hint"), text: $model.guestMinutesDraft)
                     .keyboardType(.numberPad)
-                Button("生成") { model.sendGuestCustom() }
-                Button("取消", role: .cancel) {}
+                Button(L("common.generate")) { model.sendGuestCustom() }
+                Button(L("common.cancel"), role: .cancel) {}
             } message: {
-                Text("进入后的聊天时长（分钟）")
+                Text(L("guest.message"))
             }
-            .confirmationDialog("Agent 聊天时长", isPresented: $model.showAgentMenu, titleVisibility: .visible) {
-                Button("5 分钟") { model.sendAgent(minutes: 5) }
-                Button("10 分钟") { model.sendAgent(minutes: 10) }
-                Button("15 分钟") { model.sendAgent(minutes: 15) }
-                Button("30 分钟") { model.sendAgent(minutes: 30) }
-                Button("60 分钟") { model.sendAgent(minutes: 60) }
-                Button("自定义…") {
+            .confirmationDialog(L("agent.title"), isPresented: $model.showAgentMenu, titleVisibility: .visible) {
+                Button(L("guest.m5")) { model.sendAgent(minutes: 5) }
+                Button(L("guest.m10")) { model.sendAgent(minutes: 10) }
+                Button(L("guest.m15")) { model.sendAgent(minutes: 15) }
+                Button(L("guest.m30")) { model.sendAgent(minutes: 30) }
+                Button(L("guest.m60")) { model.sendAgent(minutes: 60) }
+                Button(L("common.custom")) {
                     Task {
                         try? await Task.sleep(nanoseconds: 350_000_000)
                         model.openAgentCustom()
                     }
                 }
-                Button("取消", role: .cancel) {}
+                Button(L("common.cancel"), role: .cancel) {}
             } message: {
-                Text("对方进入后与本机 Cursor Agent 对话，最长 60 分钟")
+                Text(L("agent.message"))
             }
-            .alert("自定义分钟", isPresented: $model.showAgentCustom) {
-                TextField("1～60", text: $model.agentMinutesDraft)
+            .alert(L("guest.custom_title"), isPresented: $model.showAgentCustom) {
+                TextField(L("guest.minutes_hint"), text: $model.agentMinutesDraft)
                     .keyboardType(.numberPad)
-                Button("下一步") { model.sendAgentCustom() }
-                Button("取消", role: .cancel) {}
+                Button(L("common.ok")) { model.sendAgentCustom() }
+                Button(L("common.cancel"), role: .cancel) {}
             } message: {
-                Text("Agent 聊天时长（分钟）")
+                Text(L("agent.message"))
             }
             .alert("Agent 密码", isPresented: $model.showAgentPassword) {
                 SecureField("agent/config.json 中的密码", text: $model.agentPasswordDraft)
@@ -1374,7 +1431,7 @@ private struct WebInvitePresentations: ViewModifier {
                         model.webInvite = nil
                         DispatchQueue.main.async {
                             model.webInvite = ChatViewModel.WebInvitePayload(
-                                title: "点歌",
+                                title: L("web.title.music"),
                                 url: url,
                                 key: key,
                                 isMusic: false
@@ -1421,6 +1478,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let _ = model.localeVersion
         VStack(spacing: 0) {
             topBar
             VStack(spacing: 0) {
@@ -1435,7 +1493,7 @@ struct ContentView: View {
                     .foregroundStyle(Color(white: 0.4))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
-                Text("气泡聊天；棋盘卡片可左右滑 · 顶栏 A- / A+ 调字号")
+                Text(L("status.chat_hint"))
                     .font(.system(size: 11))
                     .foregroundStyle(Color(white: 0.53))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1451,7 +1509,7 @@ struct ContentView: View {
                 MusicMiniBar {
                     if let url = MusicPlayback.shared.pageURLString {
                         model.webInvite = ChatViewModel.WebInvitePayload(
-                            title: "点歌",
+                            title: L("web.title.music"),
                             url: url,
                             key: MusicPlayback.shared.key,
                             isMusic: true
@@ -1483,7 +1541,7 @@ struct ContentView: View {
         // list (blank overlay). Keep the panel in ContentView's tree like GamePanel.
         .overlay {
             if model.newsVisible {
-                NewsPanelView(model: model.newsPanel)
+                NewsPanelView(model: model.newsPanel, localeVersion: model.localeVersion)
             }
         }
         .onReceive(model.libraryReader.$visible) { show in
@@ -1504,23 +1562,23 @@ struct ContentView: View {
                 model.handleBecameActive()
             }
         }
-        .alert("确认断开？", isPresented: $showDisconnectConfirm) {
-            Button("断开", role: .destructive) { model.disconnect() }
-            Button("取消", role: .cancel) {}
+        .alert(L("disconnect.title"), isPresented: $showDisconnectConfirm) {
+            Button(L("disconnect.confirm"), role: .destructive) { model.disconnect() }
+            Button(L("common.cancel"), role: .cancel) {}
         } message: {
-            Text("断开后将退出当前聊天连接。")
+            Text(L("disconnect.message"))
         }
-        .confirmationDialog("发图", isPresented: $model.showPhotoMenu, titleVisibility: .visible) {
-            Button("拍照发送") { model.launchCameraPhoto() }
-            Button("从相册选择") { model.launchPhotoLibrary() }
-            Button("录像发送") { model.launchCameraVideo() }
-            Button("取消", role: .cancel) {}
+        .confirmationDialog(L("media.pick_title"), isPresented: $model.showPhotoMenu, titleVisibility: .visible) {
+            Button(L("media.take_photo")) { model.launchCameraPhoto() }
+            Button(L("media.pick_gallery")) { model.launchPhotoLibrary() }
+            Button(L("media.record_video")) { model.launchCameraVideo() }
+            Button(L("common.cancel"), role: .cancel) {}
         }
         .modifier(GuestAgentInviteDialogs(model: model))
-        .confirmationDialog("房间投票", isPresented: $model.showPollMenu, titleVisibility: .visible) {
-            Button("发起投票") { model.startPollCreate() }
-            Button("查看当前投票") { model.viewCurrentPoll() }
-            Button("结束投票", role: .destructive) { model.closeCurrentPoll() }
+        .confirmationDialog(L("poll.title"), isPresented: $model.showPollMenu, titleVisibility: .visible) {
+            Button(L("poll.start")) { model.startPollCreate() }
+            Button(L("poll.view")) { model.viewCurrentPoll() }
+            Button(L("poll.close"), role: .destructive) { model.closeCurrentPoll() }
             Button("取消", role: .cancel) {}
         }
         .sheet(isPresented: $model.showPollEditor) {
@@ -1549,7 +1607,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                .navigationTitle("发起投票")
+                .navigationTitle(L("poll.new_title"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -1568,22 +1626,23 @@ struct ContentView: View {
                 TextEditor(text: $model.padEditorText)
                     .font(.system(size: 15, design: .monospaced))
                     .padding(8)
-                    .navigationTitle("房间便签")
+                    .navigationTitle(L("pad.title"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("取消") { model.showPadEditor = false }
+                            Button(L("common.cancel")) { model.showPadEditor = false }
                         }
                         ToolbarItem(placement: .bottomBar) {
-                            Button("清除", role: .destructive) { model.clearPadFromEditor() }
+                            Button(L("common.clear"), role: .destructive) { model.clearPadFromEditor() }
                         }
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("保存") { model.savePadEditor() }
+                            Button(L("common.save")) { model.savePadEditor() }
                                 .fontWeight(.semibold)
                         }
                     }
             }
             .preferredColorScheme(.light)
+            .id(model.localeVersion)
         }
         .sheet(isPresented: $model.showCameraPhoto) {
             CameraPicker(mode: .photo, onPicked: { url in
@@ -1666,9 +1725,9 @@ struct ContentView: View {
             Image(systemName: "mic.fill")
                 .font(.system(size: 48))
                 .foregroundStyle(.red)
-            Text("正在录音")
+            Text(L("status.recording"))
                 .font(.system(size: 24, weight: .semibold))
-            Text("松开手指发送")
+            Text(L("action.voice_release_hint"))
                 .font(.system(size: 17))
         }
         .foregroundStyle(.white)
@@ -1687,6 +1746,14 @@ struct ContentView: View {
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(.white)
                 Spacer()
+                Button(model.langToggleLabel) {
+                    model.toggleUiLocale()
+                }
+                .foregroundStyle(.white)
+                .fontWeight(.semibold)
+                .accessibilityLabel(
+                    UiLocale.current == .zh ? L("lang.switch_to_en") : L("lang.switch_to_zh")
+                )
                 Button("A-") { model.bumpFont(-1) }
                     .foregroundStyle(.white)
                     .fontWeight(.bold)
@@ -1714,22 +1781,22 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(white: 0.94))
                 .textSelection(.enabled)
-            Button("复制公钥") { model.copyPubkey() }
+            Button(L("login.copy_pubkey")) { model.copyPubkey() }
                 .buttonStyle(.borderedProminent)
                 .frame(maxWidth: .infinity)
-            Button("从备份文件恢复密钥") { model.openKeyImporter() }
+            Button(L("login.restore_key")) { model.openKeyImporter() }
                 .frame(maxWidth: .infinity)
-            TextField("SSH 主机", text: $model.sshHost)
+            TextField(L("login.host"), text: $model.sshHost)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
                 .foregroundStyle(Color(white: 0.12))
                 .textFieldStyle(.roundedBorder)
-            TextField("SSH 端口", text: $model.sshPort)
+            TextField(L("login.port"), text: $model.sshPort)
                 .keyboardType(.numberPad)
                 .foregroundStyle(Color(white: 0.12))
                 .textFieldStyle(.roundedBorder)
-            TextField("Linux 用户名", text: $model.username)
+            TextField(L("login.username"), text: $model.username)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .foregroundStyle(Color(white: 0.12))
@@ -1739,7 +1806,7 @@ struct ContentView: View {
             } label: {
                 HStack {
                     Spacer()
-                    if model.busy { ProgressView() } else { Text("连接").fontWeight(.semibold) }
+                    if model.busy { ProgressView() } else { Text(L("login.connect")).fontWeight(.semibold) }
                     Spacer()
                 }
             }
@@ -1944,13 +2011,13 @@ struct ContentView: View {
 
     private var sendTargetRow: some View {
         HStack(spacing: 8) {
-            Text("发送至")
+            Text(L("send_to.label"))
                 .font(.system(size: 12))
                 .foregroundStyle(Color(white: 0.33))
             Button {
                 model.showSendTargetPicker = true
             } label: {
-                Text(model.sendTarget.label)
+                Text(model.sendTarget.localizedLabel)
                     .font(.system(size: 12))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1982,7 +2049,7 @@ struct ContentView: View {
                 .disabled(!model.connected)
                 .opacity(model.connected ? 1 : 0.35)
 
-                TextField("消息或 /命令", text: $model.draft)
+                TextField(L("draft.hint"), text: $model.draft)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .foregroundStyle(Color(white: 0.12))
@@ -2006,12 +2073,12 @@ struct ContentView: View {
                             }
                             .buttonStyle(.plain)
                             .padding(.trailing, 4)
-                            .accessibilityLabel("清除输入")
+                            .accessibilityLabel(L("draft.clear"))
                         }
                     }
                     .focused($draftFocused)
                     .disabled(!model.connected)
-                    .onChange(of: model.draft) { _, _ in model.refreshSuggestions() }
+                    .onChange(of: model.draft) { _, _ in model.scheduleSuggestions() }
                     .onSubmit { model.send() }
                     .onChange(of: draftFocused) { _, focused in
                         if focused { showPlusPanel = false }
@@ -2043,7 +2110,7 @@ struct ContentView: View {
                     .frame(width: 40, height: 40)
                     .disabled(!model.connected)
 
-                Button("发送") {
+                Button(L("action.send")) {
                     showPlusPanel = false
                     model.send()
                 }
@@ -2069,71 +2136,71 @@ struct ContentView: View {
                     onPressEnded: { send in model.voicePressEnded(send: send) }
                 )
                 .frame(width: 56, height: 56)
-                Text("语音")
+                Text(L("action.voice"))
                     .font(.system(size: 11))
                     .foregroundStyle(Color(white: 0.35))
             }
-            plusCell(title: "拍照", system: "camera.fill") {
+            plusCell(title: L("action.photo"), system: "camera.fill") {
                 showPlusPanel = false
                 model.openPhotoMenu()
             }
-            plusCell(title: "文件", system: "folder.fill") {
+            plusCell(title: L("action.file"), system: "folder.fill") {
                 showPlusPanel = false
                 model.pickAndSendFile()
             }
-            plusCell(title: "画板", system: "paintbrush.fill") {
+            plusCell(title: L("action.canvas"), system: "paintbrush.fill") {
                 showPlusPanel = false
                 model.startCanvas()
             }
-            plusCell(title: "钢琴", system: "pianokeys") {
+            plusCell(title: L("action.piano"), system: "pianokeys") {
                 showPlusPanel = false
                 model.startPiano()
             }
-            plusCell(title: "棋钟", system: "timer") {
+            plusCell(title: L("action.clock"), system: "timer") {
                 showPlusPanel = false
                 model.startClock()
             }
-            plusCell(title: "棋盘", system: "checkerboard.rectangle") {
+            plusCell(title: L("action.board"), system: "checkerboard.rectangle") {
                 showPlusPanel = false
                 model.toggleGamePanel()
             }
-            plusCell(title: "便签", system: "note.text") {
+            plusCell(title: L("action.pad"), system: "note.text") {
                 showPlusPanel = false
                 model.startPadEdit()
             }
-            plusCell(title: "访客", system: "link") {
+            plusCell(title: L("action.guest"), system: "link") {
                 showPlusPanel = false
                 model.startGuest()
             }
-            plusCell(title: "Agent", system: "cpu") {
+            plusCell(title: L("action.agent"), system: "cpu") {
                 showPlusPanel = false
                 model.startAgent()
             }
-            plusCell(title: "投票", system: "checklist") {
+            plusCell(title: L("action.poll"), system: "checklist") {
                 showPlusPanel = false
                 model.openPollMenu()
             }
-            plusCell(title: "图书馆", system: "books.vertical.fill") {
+            plusCell(title: L("action.library"), system: "books.vertical.fill") {
                 showPlusPanel = false
                 model.openLibrary()
             }
-            plusCell(title: "新闻", system: "newspaper.fill") {
+            plusCell(title: L("action.news"), system: "newspaper.fill") {
                 showPlusPanel = false
                 model.openNews()
             }
-            plusCell(title: "点歌", system: "music.note") {
+            plusCell(title: L("action.music"), system: "music.note") {
                 showPlusPanel = false
                 model.startMusic()
             }
-            plusCell(title: "帮助", system: "questionmark.circle.fill") {
+            plusCell(title: L("action.help"), system: "questionmark.circle.fill") {
                 showPlusPanel = false
                 model.openHelp()
             }
-            plusCell(title: "清屏", system: "trash.fill", alwaysEnabled: true) {
+            plusCell(title: L("action.clear"), system: "trash.fill", alwaysEnabled: true) {
                 showPlusPanel = false
                 model.clearScreen(announce: true)
             }
-            plusCell(title: "断开", system: "phone.down.fill") {
+            plusCell(title: L("action.disconnect"), system: "phone.down.fill") {
                 showPlusPanel = false
                 showDisconnectConfirm = true
             }

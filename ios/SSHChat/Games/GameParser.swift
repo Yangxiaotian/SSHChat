@@ -7,23 +7,7 @@ enum GameKind: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     var title: String {
-        switch self {
-        case .xiangqi: return "中国象棋"
-        case .chess: return "国际象棋"
-        case .go: return "围棋"
-        case .gomoku: return "五子棋"
-        case .doushou: return "斗兽棋"
-        case .junqi: return "军棋"
-        case .darkchess: return "暗棋"
-        case .reversi: return "黑白棋"
-        case .battleship: return "海战棋"
-        case .holdem: return "德州扑克"
-        case .zjh: return "炸金花"
-        case .niutou: return "谁是牛头王"
-        case .mahjong: return "麻将"
-        case .sanguo: return "三国杀"
-        case .werewolf: return "狼人杀"
-        }
+        L("game.kind.\(rawValue)")
     }
 }
 

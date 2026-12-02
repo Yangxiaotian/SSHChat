@@ -38,7 +38,7 @@ class SshChatClient(
     fun connect() {
         reader.execute {
             try {
-                onStatus("连接中 $host:$port …")
+                onStatus(UiStrings.t("status.connecting", "host" to "$host:$port"))
                 SshCrypto.ensureInstalled()
                 val client = SSHClient(AndroidSshConfig())
                 client.addHostKeyVerifier(PromiscuousVerifier()) // ponytail: tryout; pin keys later
@@ -69,7 +69,7 @@ class SshChatClient(
                 shell = sh
                 out = sh.outputStream
                 startWriter()
-                onStatus("已连接 $host:$port")
+                onStatus(UiStrings.t("status.connected_host", "host" to "$host:$port"))
                 val br = BufferedReader(InputStreamReader(sh.inputStream, Charsets.UTF_8))
                 while (!closed.get()) {
                     val line = br.readLine() ?: break
@@ -79,7 +79,7 @@ class SshChatClient(
                     }
                 }
                 if (!closed.get()) {
-                    fail("连接已关闭")
+                    fail(UiStrings.t("status.connection_closed"))
                 }
             } catch (e: Exception) {
                 if (!closed.get()) {
@@ -94,12 +94,12 @@ class SshChatClient(
     /** UI-safe: only enqueue; never touch sockets here. */
     fun send(text: String) {
         if (closed.get() || out == null) {
-            onStatus("未连接，无法发送")
+            onStatus(UiStrings.t("status.cannot_send"))
             return
         }
         val payload = if (text.endsWith("\n")) text else "$text\n"
         if (!outbound.offer(payload)) {
-            onStatus("发送队列已满，请稍后再试")
+            onStatus(UiStrings.t("status.send_queue_full"))
         }
     }
 
@@ -113,7 +113,7 @@ class SshChatClient(
                     val stream = out
                     val sh = shell
                     if (stream == null || sh == null || !sh.isOpen) {
-                        fail("连接已断开")
+                        fail(UiStrings.t("status.connection_lost"))
                         break
                     }
                     try {
@@ -132,7 +132,7 @@ class SshChatClient(
 
     private fun fail(detail: String) {
         if (closed.compareAndSet(false, true)) {
-            onStatus("断开：$detail")
+            onStatus(UiStrings.t("status.disconnect_err", "error" to detail))
             onDisconnected(detail)
         }
         closeQuietly()

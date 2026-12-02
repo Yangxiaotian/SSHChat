@@ -5,11 +5,12 @@ enum SendTarget: Equatable {
     case user(String)
     case namedRoom(String)
 
+    /// Fallback (Watch / before app L10n hook). iOS main app overrides via `localizedLabel`.
     var label: String {
         switch self {
-        case .currentRoom(let room): return "当前房间 #\(room)"
-        case .user(let nick): return "私聊 \(nick)"
-        case .namedRoom(let room): return "房间 #\(room)"
+        case .currentRoom(let room): return "Current room #\(room)"
+        case .user(let nick): return "PM \(nick)"
+        case .namedRoom(let room): return "Room #\(room)"
         }
     }
 

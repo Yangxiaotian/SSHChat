@@ -92,6 +92,12 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var pendingPadEdit = false
     private var padEditTimeout: Runnable? = null
     private var padEditDialog: android.app.AlertDialog? = null
+    private var suggestRunnable: Runnable? = null
+
+    private fun t(key: String, vararg vars: Pair<String, Any?>) = UiStrings.t(key, *vars)
+
+    private fun toast(key: String, vararg vars: Pair<String, Any?>) =
+        Toast.makeText(this, t(key, *vars), Toast.LENGTH_SHORT).show()
 
     private val requestNotifyPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -101,9 +107,9 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            Toast.makeText(this, "麦克风已授权，请按住话筒说话", Toast.LENGTH_SHORT).show()
+            toast("toast.mic_granted")
         } else {
-            Toast.makeText(this, "需要麦克风权限才能发语音", Toast.LENGTH_SHORT).show()
+            toast("toast.mic_needed")
         }
     }
 
@@ -113,7 +119,7 @@ class MainActivity : AppCompatActivity() {
         if (granted) pendingCameraAction?.invoke()
         else {
             mediaPickerOpen = false
-            Toast.makeText(this, "需要相机权限", Toast.LENGTH_SHORT).show()
+            toast("toast.camera_needed")
         }
         pendingCameraAction = null
     }
@@ -129,7 +135,7 @@ class MainActivity : AppCompatActivity() {
             ensureConnectedThen { beginSendFile(file) }
         } else {
             file?.delete()
-            Toast.makeText(this, "未拍到照片", Toast.LENGTH_SHORT).show()
+            toast("toast.no_photo")
         }
     }
 
@@ -143,7 +149,7 @@ class MainActivity : AppCompatActivity() {
             ensureConnectedThen { beginSendFile(file) }
         } else {
             file?.delete()
-            Toast.makeText(this, "未录到视频", Toast.LENGTH_SHORT).show()
+            toast("toast.no_video")
         }
     }
 
@@ -171,14 +177,15 @@ class MainActivity : AppCompatActivity() {
         try {
             keys = DeviceKeyStore.importFromUri(this, uri)
             refreshKeyUi()
-            Toast.makeText(this, "密钥已恢复，公钥与重装前相同", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, t("toast.key_restored"), Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            Toast.makeText(this, "恢复失败: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, t("toast.restore_failed", "error" to e.message), Toast.LENGTH_LONG).show()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UiStrings.locale = UiLocale.load(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -192,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnCopyPubkey.setOnClickListener {
             val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("sshchat-pubkey", keys.publicOpenSshLine))
-            Toast.makeText(this, "公钥已复制", Toast.LENGTH_SHORT).show()
+            toast("toast.pubkey_copied")
         }
         binding.btnRestoreKey.setOnClickListener {
             pickIdentity.launch(arrayOf("*/*", "text/*", "application/octet-stream"))
@@ -260,7 +267,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnLibrary.setOnClickListener {
             hidePlusPanel()
             if (client == null) {
-                Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+                toast("toast.connect_first")
             } else {
                 CommandUsage.record("/library")
                 binding.newsPanel.hide()
@@ -270,7 +277,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnNews.setOnClickListener {
             hidePlusPanel()
             if (client == null) {
-                Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+                toast("toast.connect_first")
             } else {
                 CommandUsage.record("/news")
                 binding.libraryReader.hide()
@@ -312,7 +319,7 @@ class MainActivity : AppCompatActivity() {
         binding.libraryReader.onSend = { cmd ->
             val c = client
             if (c == null) {
-                Toast.makeText(this, "连接已断开，请稍候重连", Toast.LENGTH_SHORT).show()
+                toast("toast.disconnected_retry")
                 false
             } else {
                 c.send(cmd)
@@ -322,7 +329,7 @@ class MainActivity : AppCompatActivity() {
         binding.newsPanel.onSend = { cmd ->
             val c = client
             if (c == null) {
-                Toast.makeText(this, "连接已断开，请稍候重连", Toast.LENGTH_SHORT).show()
+                toast("toast.disconnected_retry")
                 false
             } else {
                 newsParser.reset()
@@ -379,12 +386,37 @@ class MainActivity : AppCompatActivity() {
                 val text = s?.toString().orEmpty()
                 binding.btnClearDraft.visibility =
                     if (text.isNotEmpty()) View.VISIBLE else View.GONE
-                refreshSuggestions(text)
+                // Defer chip rebuild so the typed/inserted char paints first.
+                scheduleSuggestions(text)
             }
         })
         chatSp = uiPrefs().getFloat(PREF_CHAT_FONT_SP, 13f).coerceIn(7f, 22f)
         applyFont()
+        binding.btnLang.setOnClickListener {
+            val next = UiStrings.locale.toggle()
+            UiLocale.save(this, next)
+            UiStrings.locale = next
+            applyUiLocale()
+            if (client != null) {
+                CommandUsage.record("/lang")
+                client?.send("/lang ${UiStrings.locale.code}")
+            }
+        }
+        applyUiLocale()
         setConnected(false)
+    }
+
+    private fun scheduleSuggestions(text: String) {
+        suggestRunnable?.let { mainHandler.removeCallbacks(it) }
+        val snapshot = text
+        val r = Runnable {
+            if (binding.etDraft.text?.toString().orEmpty() == snapshot) {
+                refreshSuggestions(snapshot)
+            }
+        }
+        suggestRunnable = r
+        // Next frame: draft "/" is already on screen before chips rebuild.
+        mainHandler.post(r)
     }
 
     private fun refreshSuggestions(text: String) {
@@ -431,19 +463,25 @@ class MainActivity : AppCompatActivity() {
         val fill = if (chosen.endsWith(" ")) chosen else "$chosen "
         binding.etDraft.setText(fill)
         binding.etDraft.setSelection(fill.length)
-        refreshSuggestions(fill)
+        // TextWatcher schedules suggestions.
     }
 
     private fun insertSlash() {
         val et = binding.etDraft
-        val text = et.text?.toString().orEmpty()
-        val start = et.selectionStart.coerceIn(0, text.length)
-        val end = et.selectionEnd.coerceIn(0, text.length)
-        val next = text.substring(0, start) + "/" + text.substring(end)
-        et.setText(next)
-        et.setSelection(start + 1)
         et.requestFocus()
-        refreshSuggestions(next)
+        val editable = et.text ?: return
+        var start = et.selectionStart
+        var end = et.selectionEnd
+        if (start < 0) start = editable.length
+        if (end < 0) end = editable.length
+        if (end < start) {
+            val tmp = start
+            start = end
+            end = tmp
+        }
+        // Insert immediately; suggestion chips rebuild on the next frame.
+        editable.replace(start, end, "/")
+        et.setSelection(start + 1)
     }
 
     private fun applyTabComplete() {
@@ -453,18 +491,81 @@ class MainActivity : AppCompatActivity() {
             binding.etDraft.setText(next)
             binding.etDraft.setSelection(next.length)
         }
-        refreshSuggestions(binding.etDraft.text?.toString().orEmpty())
+        // TextWatcher schedules suggestions.
+    }
+
+
+    private fun applyUiLocale() {
+        binding.btnCopyPubkey.text = t("login.copy_pubkey")
+        binding.btnRestoreKey.text = t("login.restore_key")
+        binding.etHost.hint = t("login.host")
+        binding.etPort.hint = t("login.port")
+        binding.etUsername.hint = t("login.username")
+        binding.btnConnect.text = t("login.connect")
+        refreshKeyUi()
+        binding.tvChatHint.text = t("status.chat_hint")
+        binding.labelSendTo.text = t("send_to.label")
+        binding.etDraft.hint = t("draft.hint")
+        binding.btnClearDraft.contentDescription = t("draft.clear")
+        binding.btnPlus.contentDescription = t("action.more")
+        binding.btnSend.text = t("action.send")
+        binding.btnDisconnect.text = t("action.disconnect_short")
+        binding.labelDisconnect.text = t("action.disconnect")
+        binding.labelVoice.text = t("action.voice")
+        binding.labelPhoto.text = t("action.photo")
+        binding.labelFile.text = t("action.file")
+        binding.labelCanvas.text = t("action.canvas")
+        binding.labelPiano.text = t("action.piano")
+        binding.labelClock.text = t("action.clock")
+        binding.labelBoard.text = t("action.board")
+        binding.labelClear.text = t("action.clear")
+        binding.labelLibrary.text = t("action.library")
+        binding.labelNews.text = t("action.news")
+        binding.labelMusic.text = t("action.music")
+        binding.labelPad.text = t("action.pad")
+        binding.labelGuest.text = t("action.guest")
+        binding.labelAgent.text = t("action.agent")
+        binding.labelPoll.text = t("action.poll")
+        binding.labelHelp.text = t("action.help")
+        binding.btnVoice.contentDescription =
+            if (voiceRecorder != null) t("action.voice_release") else t("action.voice_hold")
+        binding.btnPhoto.contentDescription = t("action.photo_desc")
+        binding.btnFile.contentDescription = t("action.file_desc")
+        binding.btnCanvas.contentDescription = t("action.canvas_desc")
+        binding.btnPiano.contentDescription = t("action.piano_desc")
+        binding.btnClock.contentDescription = t("action.clock_desc")
+        binding.btnBoard.contentDescription = t("action.board_desc")
+        binding.btnClear.contentDescription = t("action.clear_desc")
+        binding.btnLibrary.contentDescription = t("action.library_desc")
+        binding.btnNews.contentDescription = t("action.news_desc")
+        binding.btnMusic.contentDescription = t("action.music_desc")
+        binding.btnPad.contentDescription = t("action.pad_desc")
+        binding.btnGuest.contentDescription = t("action.guest_desc")
+        binding.btnAgent.contentDescription = t("action.agent_desc")
+        binding.btnPoll.contentDescription = t("action.poll_desc")
+        binding.btnHelp.contentDescription = t("action.help_desc")
+        if (UiStrings.locale == UiLocale.ZH) {
+            binding.btnLang.text = t("lang.button_to_en")
+            binding.btnLang.contentDescription = t("lang.switch_to_en")
+        } else {
+            binding.btnLang.text = t("lang.button_to_zh")
+            binding.btnLang.contentDescription = t("lang.switch_to_zh")
+        }
+        if (client == null && reconnectRunnable == null && voiceRecorder == null) {
+            binding.tvStatus.text = t("status.disconnected")
+        }
+        refreshSendTargetButton()
+        binding.newsPanel.applyLocale()
+        binding.libraryReader.applyLocale()
+        binding.gamePanel.applyLocale()
     }
 
     private fun refreshKeyUi() {
         binding.tvPubkey.text = keys.publicOpenSshLine
         binding.tvKeyHint.text = when {
-            keys.freshlyGenerated ->
-                "已生成新密钥，并备份到「下载/SSHChat/$DURABLE」。重装后一般会自动恢复；若变成新钥，点「从备份文件恢复密钥」。"
-            keys.restoredFromBackup ->
-                "已恢复上次密钥，公钥不变，通常无需重新登记。"
-            else ->
-                "本机密钥已存在；备份：下载/$DURABLE。重装可自动恢复，或点下方手动恢复。"
+            keys.freshlyGenerated -> t("login.key_hint_new", "file" to DURABLE)
+            keys.restoredFromBackup -> t("login.key_hint_restored")
+            else -> t("login.key_hint_existing", "file" to DURABLE)
         }
     }
 
@@ -479,11 +580,11 @@ class MainActivity : AppCompatActivity() {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (client == null) {
-                        Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+                        toast("toast.connect_first")
                         return@setOnTouchListener true
                     }
                     if (pendingUpload != null) {
-                        Toast.makeText(this, "已有文件正在上传，请稍候", Toast.LENGTH_SHORT).show()
+                        toast("toast.upload_busy")
                         return@setOnTouchListener true
                     }
                     if (!hasAudioPermission()) {
@@ -515,11 +616,11 @@ class MainActivity : AppCompatActivity() {
         binding.voiceRecordingOverlay.visibility = if (active) View.VISIBLE else View.GONE
         if (active) {
             binding.btnVoice.setColorFilter(0xFFC62828.toInt())
-            binding.btnVoice.contentDescription = "松开发送"
-            binding.tvStatus.text = "正在录音…"
+            binding.btnVoice.contentDescription = t("action.voice_release")
+            binding.tvStatus.text = t("status.recording")
         } else {
             binding.btnVoice.clearColorFilter()
-            binding.btnVoice.contentDescription = "按住说话"
+            binding.btnVoice.contentDescription = t("action.voice_hold")
         }
     }
 
@@ -533,7 +634,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             voiceRecorder = null
             setVoiceRecordingUi(false)
-            Toast.makeText(this, "无法录音: ${e.message}", Toast.LENGTH_SHORT).show()
+            toast("toast.record_failed", "error" to e.message)
         }
     }
 
@@ -543,13 +644,13 @@ class MainActivity : AppCompatActivity() {
         setVoiceRecordingUi(false)
         if (!send) {
             rec.cancel()
-            binding.tvStatus.text = "已取消录音"
+            binding.tvStatus.text = t("status.recording_cancelled")
             return
         }
         val file = rec.stop(minMs = 400L)
         if (file == null) {
-            binding.tvStatus.text = "录音太短"
-            Toast.makeText(this, "录音太短", Toast.LENGTH_SHORT).show()
+            binding.tvStatus.text = t("status.recording_short")
+            toast("toast.recording_short")
             return
         }
         ensureConnectedThen { beginSendFile(file) }
@@ -557,11 +658,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun pickAndSendFile() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         if (pendingUpload != null) {
-            Toast.makeText(this, "已有文件正在上传，请稍候", Toast.LENGTH_SHORT).show()
+            toast("toast.upload_busy")
             return
         }
         mediaPickerOpen = true
@@ -570,33 +671,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun startCanvas() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
-        appendLine("[*] 正在创建共享画板…（/canvas）")
+        appendLine(t("line.canvas_creating"))
         expectingOwnCanvas = true
         client?.send("/canvas")
     }
 
     private fun startClock() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
-        appendLine("[*] 正在开启棋钟…（/clock）")
+        appendLine(t("line.clock_creating"))
         client?.send("/clock")
     }
 
     private fun toggleGamePanel() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         binding.gamePanel.myName = binding.etUsername.text?.toString()?.trim().orEmpty()
         val show = !binding.gamePanel.isPanelVisible()
         binding.gamePanel.setPanelVisible(show)
         if (show) {
-            Toast.makeText(this, "棋盘已打开：点格子落子 / 点手牌出牌", Toast.LENGTH_SHORT).show()
+            toast("toast.board_open")
         }
     }
 
@@ -667,39 +768,39 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPiano() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
-        appendLine("[*] 正在开启房间钢琴…（/piano）")
+        appendLine(t("line.piano_creating"))
         expectingOwnPiano = true
         client?.send("/piano")
     }
 
     private fun startMusic() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
-        appendLine("[*] 正在打开点歌…（/music play）")
+        appendLine(t("line.music_creating"))
         CommandUsage.record("/music play")
         client?.send("/music play")
     }
 
     private fun startGuest() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         if (isFinishing || isDestroyed) return
         val presets = intArrayOf(5, 10, 15, 30, 60)
-        val labels = arrayOf("5 分钟", "10 分钟", "15 分钟", "30 分钟", "60 分钟", "自定义…")
+        val labels = arrayOf(t("guest.m5"), t("guest.m10"), t("guest.m15"), t("guest.m30"), t("guest.m60"), t("common.custom"))
         AlertDialog.Builder(this)
-            .setTitle("临时聊天时长")
+            .setTitle(t("guest.title"))
             .setItems(labels) { _, which ->
                 if (which in presets.indices) sendGuest(presets[which])
                 else showGuestCustomMinutes()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(t("common.cancel"), null)
             .show()
     }
 
@@ -707,7 +808,7 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val pad = dp(20)
         val et = android.widget.EditText(this).apply {
-            hint = "1～60"
+            hint = t("guest.minutes_hint")
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setText("5")
             setSelection(text.length)
@@ -717,17 +818,17 @@ class MainActivity : AppCompatActivity() {
             addView(et)
         }
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("自定义分钟")
-            .setMessage("对方进入后开始倒计时，最长 60 分钟")
+            .setTitle(t("guest.custom_title"))
+            .setMessage(t("guest.message"))
             .setView(wrap)
-            .setPositiveButton("生成", null)
-            .setNegativeButton("取消", null)
+            .setPositiveButton(t("common.generate"), null)
+            .setNegativeButton(t("common.cancel"), null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val n = et.text?.toString()?.trim()?.toIntOrNull()
                 if (n == null || n !in 1..60) {
-                    Toast.makeText(this, "请填写 1～60 的整数分钟", Toast.LENGTH_SHORT).show()
+                    toast("toast.minutes_invalid")
                     return@setOnClickListener
                 }
                 sendGuest(n)
@@ -740,26 +841,26 @@ class MainActivity : AppCompatActivity() {
     private fun sendGuest(minutes: Int) {
         val mins = minutes.coerceIn(1, 60)
         val cmd = "/guest $mins"
-        appendLine("[*] 正在生成访客临时链接…（$cmd）")
+        appendLine(t("line.guest_creating", "cmd" to cmd))
         CommandUsage.record("/guest")
         client?.send(cmd)
     }
 
     private fun startAgent() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         if (isFinishing || isDestroyed) return
         val presets = intArrayOf(5, 10, 15, 30, 60)
-        val labels = arrayOf("5 分钟", "10 分钟", "15 分钟", "30 分钟", "60 分钟", "自定义…")
+        val labels = arrayOf(t("guest.m5"), t("guest.m10"), t("guest.m15"), t("guest.m30"), t("guest.m60"), t("common.custom"))
         AlertDialog.Builder(this)
-            .setTitle("Agent 聊天时长")
+            .setTitle(t("agent.title"))
             .setItems(labels) { _, which ->
                 if (which in presets.indices) sendAgent(presets[which])
                 else showAgentCustomMinutes()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(t("common.cancel"), null)
             .show()
     }
 
@@ -767,7 +868,7 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val pad = dp(20)
         val et = android.widget.EditText(this).apply {
-            hint = "1～60"
+            hint = t("guest.minutes_hint")
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setText("5")
             setSelection(text.length)
@@ -777,17 +878,17 @@ class MainActivity : AppCompatActivity() {
             addView(et)
         }
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("自定义分钟")
-            .setMessage("对方进入后与本机 Cursor Agent 对话，最长 60 分钟")
+            .setTitle(t("guest.custom_title"))
+            .setMessage(t("agent.message"))
             .setView(wrap)
-            .setPositiveButton("生成", null)
-            .setNegativeButton("取消", null)
+            .setPositiveButton(t("common.generate"), null)
+            .setNegativeButton(t("common.cancel"), null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val n = et.text?.toString()?.trim()?.toIntOrNull()
                 if (n == null || n !in 1..60) {
-                    Toast.makeText(this, "请填写 1～60 的整数分钟", Toast.LENGTH_SHORT).show()
+                    toast("toast.minutes_invalid")
                     return@setOnClickListener
                 }
                 sendAgent(n)
@@ -802,7 +903,7 @@ class MainActivity : AppCompatActivity() {
         val mins = minutes.coerceIn(1, 60)
         val pad = dp(20)
         val et = android.widget.EditText(this).apply {
-            hint = "agent/config.json 中的密码"
+            hint = t("agent.password_hint")
             inputType =
                 android.text.InputType.TYPE_CLASS_TEXT or
                     android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -812,21 +913,21 @@ class MainActivity : AppCompatActivity() {
             addView(et)
         }
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Agent 密码")
-            .setMessage("创建需服务器配置的密码（错误次数过多会锁死）")
+            .setTitle(t("agent.password_title"))
+            .setMessage(t("agent.password_message"))
             .setView(wrap)
-            .setPositiveButton("生成", null)
-            .setNegativeButton("取消", null)
+            .setPositiveButton(t("common.generate"), null)
+            .setNegativeButton(t("common.cancel"), null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val pw = et.text?.toString()?.trim().orEmpty()
                 if (pw.isEmpty()) {
-                    Toast.makeText(this, "请填写 Agent 密码", Toast.LENGTH_SHORT).show()
+                    toast("toast.agent_password_required")
                     return@setOnClickListener
                 }
                 val cmd = "/agent $pw $mins"
-                appendLine("[*] 正在生成 Agent 临时链接…（/agent *** $mins）")
+                appendLine(t("line.agent_creating", "mins" to mins))
                 CommandUsage.record("/agent")
                 client?.send(cmd)
                 dialog.dismiss()
@@ -837,41 +938,41 @@ class MainActivity : AppCompatActivity() {
 
     private fun openPollMenu() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
-        val items = arrayOf("发起投票", "查看当前投票", "结束投票")
+        val items = arrayOf(t("poll.start"), t("poll.view"), t("poll.close"))
         AlertDialog.Builder(this)
-            .setTitle("房间投票")
+            .setTitle(t("poll.title"))
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> showPollCreateDialog()
                     1 -> {
-                        appendLine("[*] 查看当前投票…（/poll）")
+                        appendLine(t("line.poll_view"))
                         CommandUsage.record("/poll")
                         client?.send("/poll")
                     }
                     2 -> {
-                        appendLine("[*] 结束投票…（/poll close）")
+                        appendLine(t("line.poll_close"))
                         CommandUsage.record("/poll close")
                         client?.send("/poll close")
                     }
                 }
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(t("common.cancel"), null)
             .show()
     }
 
     private fun showPollCreateDialog() {
         if (isFinishing || isDestroyed) return
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         val pad = dp(16)
         val gap = dp(8)
         val question = android.widget.EditText(this).apply {
-            hint = "问题（如：今晚吃啥）"
+            hint = t("poll.question_hint")
             maxLines = 2
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -881,7 +982,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun addOptionField(hintText: String) {
             if (optionsBox.childCount >= 8) {
-                Toast.makeText(this, "最多 8 个选项", Toast.LENGTH_SHORT).show()
+                toast("toast.poll_max_options")
                 return
             }
             val et = android.widget.EditText(this).apply {
@@ -896,12 +997,12 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = gap }
             optionsBox.addView(et, lp)
         }
-        addOptionField("选项 1")
-        addOptionField("选项 2")
+        addOptionField(t("poll.option_n", "n" to 1))
+        addOptionField(t("poll.option_n", "n" to 2))
         val addBtn = android.widget.Button(this).apply {
-            text = "添加选项"
+            text = t("poll.add_option")
             setOnClickListener {
-                addOptionField("选项 ${optionsBox.childCount + 1}")
+                addOptionField(t("poll.option_n", "n" to optionsBox.childCount + 1))
                 isEnabled = optionsBox.childCount < 8
             }
         }
@@ -932,20 +1033,20 @@ class MainActivity : AppCompatActivity() {
         }
         val scroll = android.widget.ScrollView(this).apply { addView(form) }
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("发起投票")
+            .setTitle(t("poll.new_title"))
             .setView(scroll)
-            .setPositiveButton("发起", null)
-            .setNegativeButton("取消", null)
+            .setPositiveButton(t("poll.create"), null)
+            .setNegativeButton(t("common.cancel"), null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val q = question.text?.toString().orEmpty().replace("|", " ").trim()
                 if (q.isEmpty()) {
-                    Toast.makeText(this, "请填写问题", Toast.LENGTH_SHORT).show()
+                    toast("toast.poll_question_required")
                     return@setOnClickListener
                 }
                 if (q.length > 120) {
-                    Toast.makeText(this, "问题过长（最多 120 字）", Toast.LENGTH_SHORT).show()
+                    toast("toast.poll_question_long")
                     return@setOnClickListener
                 }
                 val opts = mutableListOf<String>()
@@ -954,17 +1055,17 @@ class MainActivity : AppCompatActivity() {
                     val t = et.text?.toString().orEmpty().replace("|", " ").trim()
                     if (t.isEmpty()) continue
                     if (t.length > 60) {
-                        Toast.makeText(this, "选项过长（最多 60 字）", Toast.LENGTH_SHORT).show()
+                        toast("toast.poll_option_long")
                         return@setOnClickListener
                     }
                     opts.add(t)
                 }
                 if (opts.size < 2) {
-                    Toast.makeText(this, "至少需要 2 个选项", Toast.LENGTH_SHORT).show()
+                    toast("toast.poll_min_options")
                     return@setOnClickListener
                 }
                 val cmd = "/poll new " + (listOf(q) + opts).joinToString(" | ")
-                appendLine("[*] 正在发起投票…")
+                appendLine(t("line.poll_creating"))
                 CommandUsage.record("/poll new")
                 client?.send(cmd)
                 dialog.dismiss()
@@ -981,20 +1082,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPadEdit() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         if (pendingPadEdit) {
-            Toast.makeText(this, "正在打开便签…", Toast.LENGTH_SHORT).show()
+            toast("toast.pad_opening")
             return
         }
         pendingPadEdit = true
-        appendLine("[*] 正在打开房间便签…（/pad）")
+        appendLine(t("line.pad_creating"))
         val timeout = Runnable {
             if (pendingPadEdit) {
                 pendingPadEdit = false
-                Toast.makeText(this, "打开便签超时", Toast.LENGTH_SHORT).show()
-                appendLine("[*] 打开便签超时")
+                toast("toast.pad_timeout")
+                appendLine(t("line.pad_timeout"))
             }
         }
         padEditTimeout = timeout
@@ -1015,7 +1116,7 @@ class MainActivity : AppCompatActivity() {
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setHorizontallyScrolling(false)
-            hint = "房间共享便签（可多行）"
+            hint = t("pad.hint")
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         val scroll = android.widget.ScrollView(this).apply {
@@ -1029,9 +1130,9 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, 0)
         }
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("房间便签 /pad")
+            .setTitle(t("pad.title"))
             .setView(scroll)
-            .setPositiveButton("保存") { _, _ ->
+            .setPositiveButton(t("common.save")) { _, _ ->
                 val body = input.text?.toString().orEmpty()
                 val b64 = android.util.Base64.encodeToString(
                     body.toByteArray(Charsets.UTF_8),
@@ -1039,10 +1140,10 @@ class MainActivity : AppCompatActivity() {
                 )
                 client?.send("/pad load $b64")
             }
-            .setNeutralButton("清除") { _, _ ->
+            .setNeutralButton(t("common.clear")) { _, _ ->
                 client?.send("/pad clear")
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(t("common.cancel"), null)
             .create()
         padEditDialog = dialog
         dialog.setOnDismissListener { padEditDialog = null }
@@ -1051,7 +1152,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun sendSlashCommand(command: String) {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         val cmd = command.trim()
@@ -1068,11 +1169,11 @@ class MainActivity : AppCompatActivity() {
                 val out = File(dir, "${System.currentTimeMillis()}-$safe")
                 contentResolver.openInputStream(uri)?.use { input ->
                     out.outputStream().use { input.copyTo(it) }
-                } ?: error("无法读取文件")
+                } ?: error(t("toast.file_missing"))
                 runOnUiThread { ensureConnectedThen { beginSendFile(out) } }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, "读取失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                    toast("toast.read_failed", "error" to e.message)
                 }
             }
         }
@@ -1091,16 +1192,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPhotoMenu() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         if (pendingUpload != null) {
-            Toast.makeText(this, "已有文件正在上传，请稍候", Toast.LENGTH_SHORT).show()
+            toast("toast.upload_busy")
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("发图")
-            .setItems(arrayOf("拍照发送", "从相册选择", "录像发送")) { _, which ->
+            .setTitle(t("media.pick_title"))
+            .setItems(arrayOf(t("media.take_photo"), t("media.pick_gallery"), t("media.record_video"))) { _, which ->
                 when (which) {
                     0 -> ensureCameraThen { launchCamera() }
                     1 -> {
@@ -1134,11 +1235,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun launchVideo() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         if (pendingUpload != null) {
-            Toast.makeText(this, "已有文件正在上传，请稍候", Toast.LENGTH_SHORT).show()
+            toast("toast.upload_busy")
             return
         }
         mediaPickerOpen = true
@@ -1151,12 +1252,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun beginSendFile(file: File) {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         pendingUpload = file
-        binding.tvStatus.text = "等待上传通道…"
-        appendLine("[*] 正在发文件: ${file.name}（${sendTarget.sendfileCommand()}）")
+        binding.tvStatus.text = t("status.waiting_upload")
+        appendLine(t("line.sending_file", "name" to file.name, "cmd" to sendTarget.sendfileCommand()))
         scheduleUploadWaitTimeout()
         client?.send(sendTarget.sendfileCommand())
     }
@@ -1172,8 +1273,8 @@ class MainActivity : AppCompatActivity() {
             uploadWaitRunnable = null
             if (pendingUpload != null) {
                 pendingUpload = null
-                appendLine("[*] 发文件失败: 等待上传通道超时")
-                binding.tvStatus.text = "发文件失败"
+                appendLine(t("line.send_timeout"))
+                binding.tvStatus.text = t("status.upload_failed")
             }
         }
         uploadWaitRunnable = r
@@ -1190,14 +1291,14 @@ class MainActivity : AppCompatActivity() {
             getSharedPreferences("sshchat_ui", MODE_PRIVATE).getString("username", "").orEmpty()
         }
         if (user.isEmpty()) {
-            Toast.makeText(this, "连接已断，请重新登录", Toast.LENGTH_SHORT).show()
+            toast("toast.session_lost")
             setConnected(false)
             return
         }
         if (binding.etUsername.text.isNullOrEmpty()) {
             binding.etUsername.setText(user)
         }
-        appendLine("[*] 拍照/录像/选图期间连接中断，正在重连…")
+        appendLine(t("line.reconnect_media"))
         onConnectedOnce = block
         connect(clearChat = false)
     }
@@ -1262,19 +1363,19 @@ class MainActivity : AppCompatActivity() {
     private fun connect(clearChat: Boolean = true) {
         val user = binding.etUsername.text?.toString()?.trim().orEmpty()
         if (user.isEmpty()) {
-            Toast.makeText(this, "请填写 Linux 用户名", Toast.LENGTH_SHORT).show()
+            toast("toast.user_required")
             onConnectedOnce = null
             return
         }
         val host = binding.etHost.text?.toString()?.trim().orEmpty()
         if (host.isEmpty()) {
-            Toast.makeText(this, "请填写 SSH 主机", Toast.LENGTH_SHORT).show()
+            toast("toast.host_required")
             onConnectedOnce = null
             return
         }
         val port = ServerSettings.parsePort(binding.etPort.text?.toString())
         if (port == null) {
-            Toast.makeText(this, "SSH 端口必须是 1–65535 的数字", Toast.LENGTH_SHORT).show()
+            toast("toast.port_invalid")
             onConnectedOnce = null
             return
         }
@@ -1301,13 +1402,17 @@ class MainActivity : AppCompatActivity() {
             onLine = { line -> runOnUiThread { handleIncoming(line) } },
             onStatus = { s ->
                 runOnUiThread {
+                    val connected = s.startsWith(t("status.connected")) ||
+                        s.startsWith("已连接") ||
+                        s.startsWith("Connected", ignoreCase = true)
                     binding.tvStatus.text = s
-                    if (s.startsWith("已连接")) {
+                    if (connected) {
                         reconnectAttempt = 0
                         SshKeepAliveService.start(this)
                         sendTarget = SendTargetStore.loadTarget(this@MainActivity)
                         refreshSendTargetButton()
                         refreshOnlineUsers()
+                        client?.send("/lang ${UiStrings.locale.code}")
                         val once = onConnectedOnce
                         onConnectedOnce = null
                         once?.invoke()
@@ -1320,16 +1425,16 @@ class MainActivity : AppCompatActivity() {
                     SshKeepAliveService.stop(this)
                     if (mediaPickerOpen) {
                         setConnected(false)
-                        binding.tvStatus.text = "拍照/选图中（返回后自动重连）…"
+                        binding.tvStatus.text = t("status.media_picker")
                         return@runOnUiThread
                     }
                     if (userDisconnectRequested) {
                         setConnected(false)
-                        binding.tvStatus.text = reason?.let { "断开：$it" } ?: "已断开"
+                        binding.tvStatus.text = reason?.let { t("status.disconnect_err", "error" to it) } ?: t("status.disconnected_named")
                         return@runOnUiThread
                     }
                     setConnected(false)
-                    binding.tvStatus.text = reason?.let { "断开：$it" } ?: "已断开"
+                    binding.tvStatus.text = reason?.let { t("status.disconnect_err", "error" to it) } ?: t("status.disconnected_named")
                     scheduleReconnect(reason)
                 }
             },
@@ -1355,10 +1460,10 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDisconnect() {
         if (client == null && reconnectRunnable == null) return
         AlertDialog.Builder(this)
-            .setTitle("确认断开？")
-            .setMessage("断开后将退出当前聊天连接。")
-            .setPositiveButton("断开") { _, _ -> disconnect() }
-            .setNegativeButton("取消", null)
+            .setTitle(t("disconnect.title"))
+            .setMessage(t("disconnect.message"))
+            .setPositiveButton(t("disconnect.confirm")) { _, _ -> disconnect() }
+            .setNegativeButton(t("common.cancel"), null)
             .show()
     }
 
@@ -1381,7 +1486,7 @@ class MainActivity : AppCompatActivity() {
         binding.libraryReader.reset()
         binding.newsPanel.reset()
         setConnected(false)
-        binding.tvStatus.text = "未连接"
+        binding.tvStatus.text = t("status.disconnected")
     }
 
     private fun cancelReconnect() {
@@ -1395,8 +1500,9 @@ class MainActivity : AppCompatActivity() {
         val attempt = reconnectAttempt.coerceAtMost(6)
         val delayMs = minOf(60_000L, 1_000L shl attempt)
         reconnectAttempt = attempt + 1
-        binding.tvStatus.text = reason?.let { "断开：$it，${delayMs / 1000}s 后重连…" }
-            ?: "已断开，${delayMs / 1000}s 后重连…"
+        val sec = delayMs / 1000
+        binding.tvStatus.text = reason?.let { t("status.disconnect_err_retry", "error" to it, "sec" to sec) }
+            ?: t("status.reconnect_in", "sec" to sec)
         val r = Runnable {
             reconnectRunnable = null
             if (userDisconnectRequested || !wantSession || mediaPickerOpen) return@Runnable
@@ -1471,7 +1577,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSendTargetPicker() {
         if (client == null) {
-            Toast.makeText(this, "请先连接", Toast.LENGTH_SHORT).show()
+            toast("toast.connect_first")
             return
         }
         val me = binding.etUsername.text?.toString()?.trim().orEmpty()
@@ -1479,7 +1585,7 @@ class MainActivity : AppCompatActivity() {
         val items = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
 
-        items.add("当前房间 #$room")
+        items.add(t("send_to.current_room", "room" to room))
         actions.add {
             setSendTarget(SendTarget.CurrentRoom(room))
         }
@@ -1490,52 +1596,52 @@ class MainActivity : AppCompatActivity() {
             if (n.isEmpty() || n.equals(me, ignoreCase = true)) return
             val key = n.lowercase()
             if (!seen.add(key)) return
-            items.add("私聊 $n")
+            items.add(t("send_to.pm", "nick" to n))
             actions.add { setSendTarget(SendTarget.User(n)) }
         }
 
         onlineUsers.forEach { addUser(it) }
         SendTargetStore.loadRecentUsers(this).forEach { addUser(it) }
 
-        items.add("私聊指定用户…")
+        items.add(t("send_to.pick_user"))
         actions.add {
             val input = android.widget.EditText(this).apply {
-                hint = "昵称（不在线也会留言发文件）"
+                hint = t("send_to.user_hint")
                 setText("")
             }
             AlertDialog.Builder(this)
-                .setTitle("私聊指定用户")
+                .setTitle(t("send_to.user_title"))
                 .setView(input)
-                .setPositiveButton("确定") { _, _ ->
+                .setPositiveButton(t("common.ok")) { _, _ ->
                     val n = input.text?.toString()?.trim().orEmpty()
                     if (n.isNotEmpty()) setSendTarget(SendTarget.User(n))
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton(t("common.cancel"), null)
                 .show()
         }
 
-        items.add("指定房间 #…")
+        items.add(t("send_to.pick_room"))
         actions.add {
             val input = android.widget.EditText(this).apply {
-                hint = "房间名（不含 #）"
+                hint = t("send_to.room_hint")
                 setText("")
             }
             AlertDialog.Builder(this)
-                .setTitle("发送到房间")
+                .setTitle(t("send_to.room_title"))
                 .setView(input)
-                .setPositiveButton("确定") { _, _ ->
+                .setPositiveButton(t("common.ok")) { _, _ ->
                     val r = input.text?.toString()?.trim()?.removePrefix("#").orEmpty()
                     if (r.isNotEmpty()) setSendTarget(SendTarget.NamedRoom(r))
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton(t("common.cancel"), null)
                 .show()
         }
 
-        items.add("刷新在线用户")
+        items.add(t("send_to.refresh_users"))
         actions.add { refreshOnlineUsers() }
 
         AlertDialog.Builder(this)
-            .setTitle("发送至")
+            .setTitle(t("send_to.title"))
             .setItems(items.toTypedArray()) { _, which ->
                 actions.getOrNull(which)?.invoke()
             }
@@ -1551,7 +1657,7 @@ class MainActivity : AppCompatActivity() {
             if (pendingUpload != null) {
                 cancelUploadWait()
                 pendingUpload = null
-                binding.tvStatus.text = "已切换房间，取消待发文件"
+                binding.tvStatus.text = t("status.room_switched_cancel_file")
             }
             SendTargetStore.saveCurrentRoom(this, room)
             knownRooms = SendTargetStore.loadKnownRooms(this)
@@ -1628,8 +1734,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 showPadEditorDialog(text)
             } catch (_: Exception) {
-                Toast.makeText(this, "便签数据无效", Toast.LENGTH_SHORT).show()
-                appendLine("[*] 便签数据无效")
+                Toast.makeText(
+                    this,
+                    t("line.pad_invalid").removePrefix("[*]").trim(),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                appendLine(t("line.pad_invalid"))
             }
             return
         }
@@ -1656,11 +1766,11 @@ class MainActivity : AppCompatActivity() {
                         !own && creator.isNotEmpty() && me.isNotEmpty() &&
                             creator.equals(me, ignoreCase = true)
                     if (sameNickOtherDevice) {
-                        appendLine("[*] 同账号另一端已打开画布（本机不重复打开）")
+                        appendLine(t("line.canvas_other"))
                         appendLine("[*] ${open.url}")
-                        appendLine("[*] 密钥: ${open.key}")
+                        appendLine(t("line.key", "key" to open.key))
                     } else {
-                        appendLine("[*] 打开共享画布…")
+                        appendLine(t("line.canvas_open"))
                         startActivity(WebInviteActivity.canvas(this, open.url, open.key))
                     }
                 }
@@ -1679,11 +1789,11 @@ class MainActivity : AppCompatActivity() {
                         !own && creator.isNotEmpty() && me.isNotEmpty() &&
                             creator.equals(me, ignoreCase = true)
                     if (sameNickOtherDevice) {
-                        appendLine("[*] 同账号另一端已打开钢琴（本机不重复打开）")
+                        appendLine(t("line.piano_other"))
                         appendLine("[*] ${open.url}")
-                        appendLine("[*] 密钥: ${open.key}")
+                        appendLine(t("line.key", "key" to open.key))
                     } else {
-                        appendLine("[*] 打开房间钢琴…")
+                        appendLine(t("line.piano_open"))
                         startActivity(WebInviteActivity.piano(this, open.url, open.key))
                     }
                 }
@@ -1694,7 +1804,7 @@ class MainActivity : AppCompatActivity() {
                         pendingUpload = null
                         startUpload(open.url, open.key, pending)
                     } else {
-                        appendLine("[*] 打开上传页…")
+                        appendLine(t("line.upload_open"))
                         startActivity(WebInviteActivity.upload(this, open.url, open.key))
                     }
                 }
@@ -1702,13 +1812,13 @@ class MainActivity : AppCompatActivity() {
                     MessageAlert.play(this)
                     val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("sshchat-clock", open.url))
-                    Toast.makeText(this, "棋钟链接已复制", Toast.LENGTH_SHORT).show()
-                    appendLine("[*] 打开棋钟…")
+                    toast("toast.clock_copied")
+                    appendLine(t("line.clock_open"))
                     startActivity(WebInviteActivity.clock(this, open.url))
                 }
                 SecureInvite.Kind.MUSIC -> {
                     pendingFileMeta.reset()
-                    appendLine("[*] 打开点歌…")
+                    appendLine(t("line.music_open"))
                     startActivity(WebInviteActivity.music(this, open.url, open.key))
                 }
             }
@@ -1718,15 +1828,15 @@ class MainActivity : AppCompatActivity() {
             MessageAlert.play(this)
             val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("sshchat-clock", clockUrl))
-            Toast.makeText(this, "棋钟链接已复制", Toast.LENGTH_SHORT).show()
-            appendLine("[*] 打开棋钟…")
+            toast("toast.clock_copied")
+            appendLine(t("line.clock_open"))
             startActivity(WebInviteActivity.clock(this, clockUrl))
             return
         }
         SecureInvite.parseGuestUrl(stripped)?.let { guestUrl ->
             val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("sshchat-guest", guestUrl))
-            Toast.makeText(this, "临时链接已复制，可粘贴发给对方", Toast.LENGTH_SHORT).show()
+            toast("toast.invite_copied")
             appendLine(stripped)
             return
         }
@@ -1734,7 +1844,7 @@ class MainActivity : AppCompatActivity() {
             cancelUploadWait()
             pendingUpload = null
             appendLine(stripped)
-            binding.tvStatus.text = "发文件失败"
+            binding.tvStatus.text = t("status.upload_failed")
             return
         }
         if (SecureInvite.isInviteNoise(stripped)) return
@@ -1744,8 +1854,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun startUpload(url: String, key: String, file: File) {
         cancelUploadWait()
-        binding.tvStatus.text = "上传中: ${file.name}"
-        appendLine("[*] 上传中: ${file.name}")
+        binding.tvStatus.text = t("status.uploading", "name" to file.name)
+        appendLine(t("line.uploading", "name" to file.name))
         bg.execute {
             try {
                 val remote = SecureUpload.upload(url, key, file)
@@ -1758,20 +1868,20 @@ class MainActivity : AppCompatActivity() {
                     sender = who.ifBlank { null },
                 )
                 runOnUiThread {
-                    binding.tvStatus.text = "已上传: ${media.name}"
+                    binding.tvStatus.text = t("status.uploaded", "name" to media.name)
                     appendMediaEntry(media, autoOpen = media.isImage || media.isVideo)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    binding.tvStatus.text = "发文件失败"
-                    appendLine("[*] 发文件失败（${file.name}）: ${e.message}")
+                    binding.tvStatus.text = t("status.upload_failed")
+                    appendLine(t("line.send_failed", "name" to file.name, "error" to e.message))
                 }
             }
         }
     }
 
     private fun startDownload(url: String, key: String, sender: String?) {
-        binding.tvStatus.text = "正在接收文件…"
+        binding.tvStatus.text = t("status.receiving")
         val from = sender?.trim()?.ifBlank { null }
         pendingFileMeta.reset()
         bg.execute {
@@ -1780,13 +1890,13 @@ class MainActivity : AppCompatActivity() {
                 val fetched = SecureDownload.fetch(url, key, dir)
                 val media = fetched.copy(sender = from)
                 runOnUiThread {
-                    binding.tvStatus.text = "已接收: ${media.name}"
+                    binding.tvStatus.text = t("status.received", "name" to media.name)
                     appendMediaEntry(media, autoOpen = media.isImage || media.isVideo || media.isAudio)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    binding.tvStatus.text = "收文件失败"
-                    appendLine("[*] 收文件失败: ${e.message}")
+                    binding.tvStatus.text = t("status.recv_failed")
+                    appendLine(t("line.recv_failed", "error" to e.message))
                 }
             }
         }
@@ -1796,10 +1906,10 @@ class MainActivity : AppCompatActivity() {
     private fun appendMediaEntry(media: DownloadedMedia, autoOpen: Boolean) {
         val kind = MediaMime.kindLabel(media.mime, media.name)
         val action = when {
-            media.isAudio -> "点按播放"
-            media.isVideo -> "点按播放"
-            media.isImage -> "点按再次查看"
-            else -> "点按打开"
+            media.isAudio -> t("bubble.tap_play")
+            media.isVideo -> t("bubble.tap_play")
+            media.isImage -> t("bubble.tap_again")
+            else -> t("bubble.tap_open")
         }
         val size = formatSize(media.file.length())
         val card = LinearLayout(this).apply {
@@ -1818,7 +1928,7 @@ class MainActivity : AppCompatActivity() {
             isFocusable = true
             setOnClickListener {
                 if (!media.file.isFile) {
-                    Toast.makeText(this@MainActivity, "本地文件已失效", Toast.LENGTH_SHORT).show()
+                    toast("toast.local_file_gone")
                     return@setOnClickListener
                 }
                 startActivity(MediaPreviewActivity.intent(this@MainActivity, media))
@@ -1826,7 +1936,7 @@ class MainActivity : AppCompatActivity() {
         }
         val title = TextView(this).apply {
             text = buildString {
-                media.sender?.takeIf { it.isNotBlank() }?.let { append("来自 $it · ") }
+                media.sender?.takeIf { it.isNotBlank() }?.let { append(t("bubble.from", "nick" to it)) }
                 append("[$kind] ${media.name} ($size)")
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, chatSp)
@@ -1900,7 +2010,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val tag = TextView(this).apply {
-            text = "私聊 · $from"
+            text = t("bubble.pm_chip", "nick" to from)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, (chatSp - 1f).coerceAtLeast(10f))
             setTextColor(0xFF1565C0.toInt())
             typeface = Typeface.DEFAULT_BOLD
@@ -1912,7 +2022,7 @@ class MainActivity : AppCompatActivity() {
             setTextIsSelectable(true)
         }
         val hint = TextView(this).apply {
-            text = "点按回复"
+            text = t("bubble.reply_pm")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, (chatSp - 1f).coerceAtLeast(10f))
             setTextColor(0xFF0B57D0.toInt())
             paint.isUnderlineText = true
@@ -1921,7 +2031,7 @@ class MainActivity : AppCompatActivity() {
             isFocusable = true
             setOnClickListener {
                 setSendTarget(SendTarget.User(from))
-                Toast.makeText(this@MainActivity, "已切换为私聊 $from", Toast.LENGTH_SHORT).show()
+                toast("status.pm_switched", "nick" to from)
             }
         }
         card.addView(tag)

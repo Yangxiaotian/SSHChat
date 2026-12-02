@@ -6,17 +6,17 @@ sealed class SendTarget {
     abstract fun sendfileCommand(): String
 
     data class CurrentRoom(val room: String) : SendTarget() {
-        override fun label() = "当前房间 #$room"
+        override fun label() = UiStrings.t("send_to.current_room", "room" to room)
         override fun sendfileCommand() = "/sendfile"
     }
 
     data class User(val nick: String) : SendTarget() {
-        override fun label() = "私聊 $nick"
+        override fun label() = UiStrings.t("send_to.pm", "nick" to nick)
         override fun sendfileCommand() = "/sendfile $nick"
     }
 
     data class NamedRoom(val room: String) : SendTarget() {
-        override fun label() = "房间 #$room"
+        override fun label() = UiStrings.t("send_to.named_room", "room" to room)
         override fun sendfileCommand() = "/sendfile #$room"
     }
 

@@ -164,10 +164,10 @@ struct BoardCanvasView: View {
         // 楚河汉界
         if b.rows >= 10 {
             let midY = oy + 4.5 * cell
-            ctx.draw(Text("楚 河").font(.system(size: cell * 0.4, weight: .semibold))
+            ctx.draw(Text(L("game.river")).font(.system(size: cell * 0.4, weight: .semibold))
                 .foregroundColor(Color(red: 0.36, green: 0.25, blue: 0.22)),
                      at: CGPoint(x: ox + 2 * cell, y: midY), anchor: .center)
-            ctx.draw(Text("汉 界").font(.system(size: cell * 0.4, weight: .semibold))
+            ctx.draw(Text(L("game.border")).font(.system(size: cell * 0.4, weight: .semibold))
                 .foregroundColor(Color(red: 0.36, green: 0.25, blue: 0.22)),
                      at: CGPoint(x: ox + 6 * cell, y: midY), anchor: .center)
         }

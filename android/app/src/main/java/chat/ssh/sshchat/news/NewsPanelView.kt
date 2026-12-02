@@ -17,6 +17,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import chat.ssh.sshchat.UiStrings
 
 /**
  * Full-screen news list. Tap a row to open the RSS original URL in the browser.
@@ -34,7 +35,29 @@ class NewsPanelView @JvmOverloads constructor(
     private val chrome = 0xFFFFFFFF.toInt()
     private val bg = 0xFFFAF9F6.toInt()
 
-    private val cats = listOf("全部" to "", "中文" to "中文", "国际" to "国际", "科技" to "科技")
+    private val catTokens = listOf("", "中文", "国际", "科技")
+
+    private fun catLabel(token: String): String = when (token) {
+        "" -> UiStrings.t("news.cat_all")
+        "中文" -> UiStrings.t("news.cat_cn")
+        "国际" -> UiStrings.t("news.cat_world")
+        "科技" -> UiStrings.t("news.cat_tech")
+        else -> token
+    }
+
+    fun applyLocale() {
+        back.text = UiStrings.t("news.back")
+        title.text = UiStrings.t("news.title")
+        refresh.text = UiStrings.t("news.refresh")
+        empty.text = UiStrings.t("news.hint")
+        for (i in 0 until chipRow.childCount) {
+            val tv = chipRow.getChildAt(i) as? TextView ?: continue
+            val token = (tv.tag as? String).orEmpty()
+            tv.text = catLabel(token)
+        }
+        paintChips()
+        if (visible) render()
+    }
     private var filter = ""
     private var items: List<NewsItem> = emptyList()
     private var visible = false
@@ -44,7 +67,7 @@ class NewsPanelView @JvmOverloads constructor(
     private val requestTimeout = Runnable {
         if (requestPending) {
             setLoading(false)
-            toast("服务器没有响应，请重试")
+            toast(UiStrings.t("news.server_timeout"))
         }
     }
 
@@ -70,6 +93,7 @@ class NewsPanelView @JvmOverloads constructor(
     fun isActive(): Boolean = visible
 
     fun open() {
+        applyLocale()
         visible = true
         visibility = VISIBLE
         requestNews()
@@ -118,7 +142,7 @@ class NewsPanelView @JvmOverloads constructor(
         items = emptyList()
         render()
         setLoading(true)
-        summary.text = "正在获取新闻…"
+        summary.text = UiStrings.t("news.loading")
         empty.visibility = GONE
     }
 
@@ -130,21 +154,21 @@ class NewsPanelView @JvmOverloads constructor(
         header.minimumHeight = dp(52)
         header.setBackgroundColor(chrome)
         back.apply {
-            this.text = "‹ 聊天"
+            this.text = UiStrings.t("news.back")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextColor(accent)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             setOnClickListener { hide() }
         }
         title.apply {
-            this.text = "新闻"
+            this.text = UiStrings.t("news.title")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(ink)
             gravity = Gravity.CENTER
         }
         refresh.apply {
-            this.text = "刷新"
+            this.text = UiStrings.t("news.refresh")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(accent)
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -158,8 +182,8 @@ class NewsPanelView @JvmOverloads constructor(
 
         chipRow.orientation = LinearLayout.HORIZONTAL
         chipRow.setPadding(dp(12), dp(8), dp(12), dp(4))
-        cats.forEach { (label, token) ->
-            chipRow.addView(chip(label, token), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
+        catTokens.forEach { token ->
+            chipRow.addView(chip(token), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
                 it.marginEnd = dp(6)
             })
         }
@@ -183,7 +207,7 @@ class NewsPanelView @JvmOverloads constructor(
         list.orientation = LinearLayout.VERTICAL
         list.setPadding(dp(12), 0, dp(12), dp(24))
         empty.apply {
-            this.text = "点一行打开原文网页"
+            this.text = UiStrings.t("news.hint")
             setTextColor(sub)
             gravity = Gravity.CENTER
             setPadding(0, dp(48), 0, dp(48))
@@ -195,8 +219,8 @@ class NewsPanelView @JvmOverloads constructor(
         paintChips()
     }
 
-    private fun chip(label: String, token: String): TextView = TextView(context).apply {
-        this.text = label
+    private fun chip(token: String): TextView = TextView(context).apply {
+        text = catLabel(token)
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         setPadding(dp(6), dp(8), dp(6), dp(8))
@@ -220,9 +244,9 @@ class NewsPanelView @JvmOverloads constructor(
     private fun render() {
         val shown = if (filter.isEmpty()) items else items.filter { it.categoryToken == filter }
         summary.text = when {
-            requestPending && items.isEmpty() -> "正在获取新闻…"
-            shown.isEmpty() -> "暂无新闻，点刷新"
-            else -> "共 ${shown.size} 条 · 点一行打开原文网页"
+            requestPending && items.isEmpty() -> UiStrings.t("news.loading")
+            shown.isEmpty() -> UiStrings.t("news.empty")
+            else -> UiStrings.t("news.count", "n" to shown.size)
         }
         list.removeAllViews()
         if (shown.isEmpty()) {
@@ -282,7 +306,7 @@ class NewsPanelView @JvmOverloads constructor(
             })
         }
         card.addView(TextView(context).apply {
-            text = if (item.link.isNotEmpty()) "打开原文 ›" else "无原文链接"
+            text = if (item.link.isNotEmpty()) UiStrings.t("news.open_link") else UiStrings.t("news.no_link")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(if (item.link.isNotEmpty()) accent else sub)
             setPadding(0, dp(8), 0, 0)
@@ -294,13 +318,13 @@ class NewsPanelView @JvmOverloads constructor(
     private fun openOriginal(item: NewsItem) {
         val raw = item.link.trim()
         if (raw.isEmpty() || !(raw.startsWith("http://") || raw.startsWith("https://"))) {
-            toast("这条没有原文链接")
+            toast(UiStrings.t("news.no_link_toast"))
             return
         }
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw)))
         } catch (_: Exception) {
-            toast("无法打开链接")
+            toast(UiStrings.t("news.open_failed"))
         }
     }
 

@@ -155,7 +155,18 @@ def display_nick(nick: str, remark: str = "") -> str:
 
 # Guests may play via the web UI, which sends /game. Not /game end/on/off.
 GUEST_GAME_SUBS = frozenset(
-    {"help", "list", "show", "seats", "join", "move", "new", "resign", "draw"}
+    {
+        "help",
+        "list",
+        "show",
+        "seats",
+        "join",
+        "move",
+        "new",
+        "resign",
+        "draw",
+        "undo",
+    }
 )
 
 
@@ -173,6 +184,8 @@ def guest_allowed_slash(payload: str) -> bool:
     sub = rest.split(None, 1)[0].lower()
     if sub in {"求和"}:
         sub = "draw"
+    if sub in {"悔棋"}:
+        sub = "undo"
     return sub in GUEST_GAME_SUBS
 
 

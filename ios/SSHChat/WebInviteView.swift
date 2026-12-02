@@ -73,14 +73,14 @@ struct WebInviteView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(maximized ? "还原" : "最大化") {
+                        Button(maximized ? L("common.restore") : L("common.maximize")) {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 maximized.toggle()
                             }
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("关闭") { dismiss() }
+                        Button(L("common.close")) { dismiss() }
                     }
                 }
                 .toolbar(maximized ? .hidden : .automatic, for: .navigationBar)
@@ -98,14 +98,14 @@ struct WebInviteView: View {
     private func floatingCloseChrome(showRestore: Bool) -> some View {
         HStack(spacing: 10) {
             if showRestore {
-                Button("还原") {
+                Button(L("common.restore")) {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         maximized = false
                     }
                 }
                 .frame(minWidth: 56, minHeight: 44)
             }
-            Button("关闭") { dismiss() }
+            Button(L("common.close")) { dismiss() }
                 .frame(minWidth: 56, minHeight: 44)
         }
         .font(.body.weight(.semibold))

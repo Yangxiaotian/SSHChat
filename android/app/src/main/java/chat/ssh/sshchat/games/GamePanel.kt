@@ -14,6 +14,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import chat.ssh.sshchat.UiStrings
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -41,6 +42,7 @@ class GamePanel @JvmOverloads constructor(
     private var battleshipOrientH = true
     private var battleshipShipIdx = 0
     private var junqiPieceIdx = 0
+    private var undoAskShowing = false
 
     private val titleBar: TextView
     private val statusLine: TextView
@@ -87,14 +89,14 @@ class GamePanel @JvmOverloads constructor(
             minimumHeight = dp(44)
         }
         titleBar = TextView(context).apply {
-            text = "棋盘"
+            text = UiStrings.t("game.board")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#1B5E20"))
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
         maximizeBtn = TextView(context).apply {
-            text = "最大化"
+            text = UiStrings.t("common.maximize")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#1B5E20"))
@@ -104,7 +106,7 @@ class GamePanel @JvmOverloads constructor(
             setOnClickListener { setMaximized(!maximized) }
         }
         collapseBtn = TextView(context).apply {
-            text = "收起"
+            text = UiStrings.t("game.collapse")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(Color.parseColor("#1B5E20"))
             setPadding(dp(8), dp(4), dp(8), dp(4))
@@ -143,7 +145,7 @@ class GamePanel @JvmOverloads constructor(
         boardLayoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         boardView.layoutParams = boardLayoutParams
         board2Label = TextView(context).apply {
-            text = "对方海域"
+            text = UiStrings.t("game.enemy_sea")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(Color.parseColor("#757575"))
             visibility = GONE
@@ -187,6 +189,14 @@ class GamePanel @JvmOverloads constructor(
         board2View.onCellTap = { r, c -> onBoardTap(r, c, primary = false) }
     }
 
+    fun applyLocale() {
+        collapseBtn.text = UiStrings.t("game.collapse")
+        maximizeBtn.text = if (maximized) UiStrings.t("common.restore") else UiStrings.t("common.maximize")
+        boardView.invalidate()
+        board2View.invalidate()
+        refresh()
+    }
+
     fun setPanelVisible(show: Boolean) {
         visible = show
         visibility = if (show) VISIBLE else GONE
@@ -205,7 +215,7 @@ class GamePanel @JvmOverloads constructor(
     fun setMaximized(max: Boolean) {
         if (maximized == max) return
         maximized = max
-        maximizeBtn.text = if (max) "还原" else "最大化"
+        maximizeBtn.text = if (max) UiStrings.t("common.restore") else UiStrings.t("common.maximize")
         collapseBtn.visibility = if (max) GONE else VISIBLE
         // 全屏时尽量吃满可用高度；内嵌时仍限制比例以免挤爆聊天。
         boardView.maxHeightFraction = if (max) 1.0f else 0.48f
@@ -261,6 +271,7 @@ class GamePanel @JvmOverloads constructor(
             clear()
             return
         }
+        maybeUndoAsk(t)
         if (buffer.size >= 240) {
             repeat(40) { if (buffer.isNotEmpty()) buffer.removeFirst() }
         }
@@ -270,15 +281,15 @@ class GamePanel @JvmOverloads constructor(
         if (visible) refresh()
         else if (GameParser.detectHeader(t) != null) {
             // 有新对局时提示标题，但不自动弹出
-            titleBar.text = "棋盘 · ${parsed.kind.title}"
+            titleBar.text = UiStrings.t("game.board_title", "name" to parsed.kind.title)
         }
     }
 
     private fun refresh() {
         val s = snap
         if (s == null) {
-            titleBar.text = "棋盘"
-            statusLine.text = "当前房间没有可识别的对局。可用 /game new <名称> 开局。"
+            titleBar.text = UiStrings.t("game.board")
+            statusLine.text = UiStrings.t("game.empty")
             boardView.board = null
             board2View.visibility = GONE
             board2Label.visibility = GONE
@@ -289,7 +300,7 @@ class GamePanel @JvmOverloads constructor(
             addLobbyActions()
             return
         }
-        titleBar.text = "${s.kind.title} · ${s.state}"
+        titleBar.text = UiStrings.t("game.kind_state", "name" to s.kind.title, "state" to s.state)
         statusLine.text = buildStatus(s)
         msgLine.text = s.messages.joinToString(" · ").ifEmpty {
             s.info.joinToString(" · ").ifEmpty { s.hints.joinToString(" · ") }
@@ -313,34 +324,34 @@ class GamePanel @JvmOverloads constructor(
 
     private fun buildStatus(s: GameSnapshot): String = buildString {
         if (s.isEnded) {
-            append("已结束")
+            append(UiStrings.t("game.ended"))
             val result = s.messages.firstOrNull()
                 ?: s.info.firstOrNull()
                 ?: s.hints.firstOrNull()
             if (!result.isNullOrBlank()) append("  ·  ").append(result)
-            append("  ·  下方可开新局")
+            append("  ·  ").append(UiStrings.t("game.new_below"))
             return@buildString
         }
-        val seats = s.players.entries.joinToString("  ") { "${sideZh(it.key)}${it.value}" }
+        val seats = s.players.entries.joinToString("  ") { "${sideLabel(it.key)}${it.value}" }
         if (seats.isNotEmpty()) append(seats)
         if (s.turnName != null) {
             if (isNotEmpty()) append("  ·  ")
-            append("轮到 ${s.turnName}")
+            append(UiStrings.t("game.turn", "name" to s.turnName))
         } else if (s.turnSide != null) {
             if (isNotEmpty()) append("  ·  ")
-            append("轮到 ${sideZh(s.turnSide)}")
+            append(UiStrings.t("game.turn", "name" to sideLabel(s.turnSide).trimEnd(':')))
         }
-        s.fields["pot"]?.let { if (isNotEmpty()) append("  ·  "); append("底池 $it") }
+        s.fields["pot"]?.let { if (isNotEmpty()) append("  ·  "); append(UiStrings.t("game.pot", "n" to it)) }
         s.fields["stage"]?.let { if (isNotEmpty()) append("  ·  "); append(it) }
-        s.fields["role"]?.let { if (isNotEmpty()) append("  ·  "); append("身份 $it") }
-        s.fields["round"]?.let { if (isNotEmpty()) append("  ·  "); append("第 $it 轮") }
+        s.fields["role"]?.let { if (isNotEmpty()) append("  ·  "); append(UiStrings.t("game.role", "name" to it)) }
+        s.fields["round"]?.let { if (isNotEmpty()) append("  ·  "); append(UiStrings.t("game.round", "n" to it)) }
     }
 
-    private fun sideZh(side: String): String = when (side) {
-        "red" -> "红:"
-        "black" -> "黑:"
-        "white" -> "白:"
-        "blue" -> "蓝:"
+    private fun sideLabel(side: String): String = when (side) {
+        "red" -> UiStrings.t("game.red")
+        "black" -> UiStrings.t("game.black")
+        "white" -> UiStrings.t("game.white")
+        "blue" -> UiStrings.t("game.blue")
         "p1" -> "P1:"
         "p2" -> "P2:"
         else -> "$side:"
@@ -365,7 +376,7 @@ class GamePanel @JvmOverloads constructor(
         boardView.board = s.board
         if (s.kind == GameKind.BATTLESHIP && s.board2 != null) {
             board2Label.visibility = VISIBLE
-            board2Label.text = if (s.isSetup) "对方海域（布置阶段不可开火）" else "对方海域（点格子开火）"
+            board2Label.text = if (s.isSetup) UiStrings.t("game.enemy_place_phase") else UiStrings.t("game.enemy_fire")
             board2View.visibility = VISIBLE
             board2View.style = BoardView.Style.SHIP
             board2View.board = s.board2
@@ -380,21 +391,24 @@ class GamePanel @JvmOverloads constructor(
         addCommonActions(s)
         when {
             s.isWaiting || s.state == "waiting" -> {
-                actions.addView(GameUi.btn(context, "加入") { send("/game join") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.join")) { send("/game join") })
             }
             s.isSetup && s.kind == GameKind.BATTLESHIP -> {
-                actions.addView(GameUi.btn(context, if (battleshipOrientH) "方向:横" else "方向:竖") {
+                actions.addView(GameUi.btn(context, if (battleshipOrientH) UiStrings.t("game.orient_h") else UiStrings.t("game.orient_v")) {
                     battleshipOrientH = !battleshipOrientH
                     refresh()
                 })
-                actions.addView(GameUi.btn(context, "一键布置") { autoPlaceBattleship() })
-                actions.addView(GameUi.btn(context, "准备 ready") { sendMove("ready") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.auto_place")) { autoPlaceBattleship() })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.ready")) { sendMove("ready") })
                 statusLine.text = (statusLine.text?.toString().orEmpty()) +
-                    "  ·  点己方海域布置 ${battleshipShips.getOrNull(battleshipShipIdx)?.first ?: "完成"}"
+                    "  ·  " + UiStrings.t(
+                        "game.place_hint",
+                        "ship" to (battleshipShips.getOrNull(battleshipShipIdx)?.first ?: UiStrings.t("game.done")),
+                    )
             }
             s.isSetup && s.kind == GameKind.JUNQI -> {
-                actions.addView(GameUi.btn(context, "一键布阵") { autoSetupJunqi() })
-                actions.addView(GameUi.btn(context, "准备 ready") { sendMove("ready") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.auto_deploy")) { autoSetupJunqi() })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.ready")) { sendMove("ready") })
             }
         }
         requestLayout()
@@ -403,7 +417,7 @@ class GamePanel @JvmOverloads constructor(
     private fun onBoardTap(r: Int, c: Int, primary: Boolean) {
         val s = snap ?: return
         if (s.isEnded) {
-            toast("对局已结束，请点下方开新局")
+            toast(UiStrings.t("game.ended_toast"))
             return
         }
         when (s.kind) {
@@ -418,7 +432,7 @@ class GamePanel @JvmOverloads constructor(
     private fun tapStone(s: GameSnapshot, r: Int, c: Int) {
         val b = s.board ?: return
         if (b.at(r, c).isNotEmpty() && s.kind != GameKind.REVERSI) {
-            toast("该点已有棋子")
+            toast(UiStrings.t("game.occupied"))
             return
         }
         val srv = displayToServer(s, r, c)
@@ -502,11 +516,11 @@ class GamePanel @JvmOverloads constructor(
         val col = c + 1
         if (s.isSetup) {
             if (!primary) {
-                toast("布置阶段请点己方海域")
+                toast(UiStrings.t("game.place_own"))
                 return
             }
             val ship = battleshipShips.getOrNull(battleshipShipIdx) ?: run {
-                toast("舰船已全部布置，点准备")
+                toast(UiStrings.t("game.ships_ready"))
                 return
             }
             val ori = if (battleshipOrientH) "h" else "v"
@@ -516,7 +530,7 @@ class GamePanel @JvmOverloads constructor(
         }
         if (s.isPlaying) {
             if (primary) {
-                toast("开火请点右侧对方海域")
+                toast(UiStrings.t("game.fire_enemy"))
                 return
             }
             sendMove("fire $row $col")
@@ -563,12 +577,12 @@ class GamePanel @JvmOverloads constructor(
             "place destroyer 9 1 h",
         ).forEach { sendMove(it) }
         battleshipShipIdx = battleshipShips.size
-        toast("已发送标准布置，点准备")
+        toast(UiStrings.t("game.placed_ready"))
     }
 
     private fun autoSetupJunqi() {
         // 简化：按测试 place_side 思路，红方 1-5 行填满（具体合法性由服务端校验）
-        toast("请用一键布阵前先确认己方颜色；发送标准布阵指令…")
+        toast(UiStrings.t("game.junqi_hint"))
         // 让用户先 /game show 看清，再逐个 setup 太慢；发一批固定序列
         val pieces = listOf(
             "commander", "flag", "army", "division", "division",
@@ -597,11 +611,11 @@ class GamePanel @JvmOverloads constructor(
         seatArea.addView(GameUi.seatBar(context, s.seats))
         handRow.removeAllViews()
         if (s.community.isNotEmpty()) {
-            handRow.addView(GameUi.label(context, "公牌 ", true))
+            handRow.addView(GameUi.label(context, UiStrings.t("game.public") + " ", true))
             s.community.forEach { handRow.addView(GameUi.pokerCard(context, it)) }
             handRow.addView(TextView(context).apply { text = "  " })
         }
-        handRow.addView(GameUi.label(context, "手牌 ", true))
+        handRow.addView(GameUi.label(context, UiStrings.t("game.hand") + " ", true))
         if (s.fields["concealed"] == "1") {
             // 炸金花闷牌：显示三张牌背
             repeat(3) { handRow.addView(GameUi.pokerBack(context)) }
@@ -611,54 +625,54 @@ class GamePanel @JvmOverloads constructor(
         actions.removeAllViews()
         addCommonActions(s)
         if (s.isWaiting) {
-            actions.addView(GameUi.btn(context, "开始") { sendMove("start") })
-            actions.addView(GameUi.btn(context, "加入") { send("/game join") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.start")) { sendMove("start") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.join")) { send("/game join") })
         }
         if (s.isPlaying || s.isWaiting.not()) {
             // 看牌仅炸金花需要（闷牌→明牌）；德州发牌即可见底牌
             if (s.kind == GameKind.ZJH) {
-                actions.addView(GameUi.btn(context, "看牌") { sendMove("look") })
-                actions.addView(GameUi.btn(context, "跟注") { sendMove("follow") })
-                actions.addView(GameUi.btn(context, "加注") { promptAmount("raise") })
-                actions.addView(GameUi.btn(context, "比牌") { promptCompare() })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.look")) { sendMove("look") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.follow")) { sendMove("follow") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.raise")) { promptAmount("raise") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.compare")) { promptCompare() })
             } else {
-                actions.addView(GameUi.btn(context, "过牌") { sendMove("check") })
-                actions.addView(GameUi.btn(context, "跟注") { sendMove("call") })
-                actions.addView(GameUi.btn(context, "加注") { promptAmount("raise") })
-                actions.addView(GameUi.btn(context, "全下") { sendMove("allin") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.check_pass")) { sendMove("check") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.follow")) { sendMove("call") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.raise")) { promptAmount("raise") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.all_in")) { sendMove("allin") })
             }
-            actions.addView(GameUi.btn(context, "弃牌") { sendMove("fold") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.fold")) { sendMove("fold") })
         }
     }
 
     private fun promptAmount(verb: String) {
         val input = EditText(context).apply {
-            hint = "金额"
+            hint = UiStrings.t("game.amount")
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         android.app.AlertDialog.Builder(context)
-            .setTitle(if (verb == "raise") "加注" else verb)
+            .setTitle(if (verb == "raise") UiStrings.t("game.raise") else verb)
             .setView(input)
-            .setPositiveButton("确定") { _, _ ->
+            .setPositiveButton(UiStrings.t("common.ok")) { _, _ ->
                 val n = input.text?.toString()?.trim().orEmpty()
                 if (n.isNotEmpty()) sendMove("$verb $n")
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(UiStrings.t("common.cancel"), null)
             .show()
     }
 
     private fun promptCompare() {
         val seats = snap?.seats?.filter { it.name != myName && it.alive } ?: emptyList()
         if (seats.isEmpty()) {
-            toast("没有可比牌的对手")
+            toast(UiStrings.t("game.no_compare"))
             return
         }
         val names = seats.map { it.name }.toTypedArray()
         android.app.AlertDialog.Builder(context)
-            .setTitle("比牌对象")
+            .setTitle(UiStrings.t("game.compare_target"))
             .setItems(names) { _, which -> sendMove("compare ${names[which]}") }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(UiStrings.t("common.cancel"), null)
             .show()
     }
 
@@ -673,7 +687,7 @@ class GamePanel @JvmOverloads constructor(
         // 四行
         for ((i, row) in s.rows.withIndex()) {
             val line = GameUi.row(context)
-            line.addView(GameUi.label(context, "行${i + 1} ", true))
+            line.addView(GameUi.label(context, UiStrings.t("game.row", "n" to (i + 1)) + " ", true))
             row.first.forEach { n -> line.addView(GameUi.ntwCard(context, n)) }
             line.addView(GameUi.label(context, " 🐂${row.second}", true))
             seatArea.addView(line)
@@ -681,9 +695,9 @@ class GamePanel @JvmOverloads constructor(
         handRow.removeAllViews()
         val mustRow = s.fields["mustRow"] == "1"
         if (mustRow) {
-            handRow.addView(GameUi.label(context, "必须选行："))
+            handRow.addView(GameUi.label(context, UiStrings.t("game.must_row")))
             for (i in 1..4) {
-                handRow.addView(GameUi.btn(context, "行$i") { sendMove("row $i") })
+                handRow.addView(GameUi.btn(context, UiStrings.t("game.row", "n" to i)) { sendMove("row $i") })
             }
         } else {
             s.hand.forEach { h ->
@@ -697,8 +711,8 @@ class GamePanel @JvmOverloads constructor(
         actions.removeAllViews()
         addCommonActions(s)
         if (s.isWaiting) {
-            actions.addView(GameUi.btn(context, "开始") { sendMove("start") })
-            actions.addView(GameUi.btn(context, "加入") { send("/game join") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.start")) { sendMove("start") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.join")) { send("/game join") })
         }
     }
 
@@ -712,12 +726,12 @@ class GamePanel @JvmOverloads constructor(
         seatArea.addView(GameUi.seatBar(context, s.seats))
         if (s.community.isNotEmpty()) {
             val disc = GameUi.row(context)
-            disc.addView(GameUi.label(context, "弃牌 ", true))
+            disc.addView(GameUi.label(context, UiStrings.t("game.discard") + " ", true))
             s.community.takeLast(8).forEach { disc.addView(GameUi.mahjongTile(context, it)) }
             seatArea.addView(disc)
         }
         s.fields["melds"]?.let {
-            seatArea.addView(GameUi.label(context, "副露 $it", true))
+            seatArea.addView(GameUi.label(context, UiStrings.t("game.meld", "n" to it), true))
         }
         handRow.removeAllViews()
         s.hand.forEach { t ->
@@ -729,42 +743,42 @@ class GamePanel @JvmOverloads constructor(
         actions.removeAllViews()
         addCommonActions(s)
         if (s.isWaiting) {
-            actions.addView(GameUi.btn(context, "开始") { sendMove("start") })
-            actions.addView(GameUi.btn(context, "加入") { send("/game join") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.start")) { sendMove("start") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.join")) { send("/game join") })
         }
         when (s.fields["canAct"]) {
             "turn" -> {
-                actions.addView(GameUi.btn(context, "出牌", enabled = selectedHand != null) {
+                actions.addView(GameUi.btn(context, UiStrings.t("game.play"), enabled = selectedHand != null) {
                     selectedHand?.let { sendMove("discard $it"); selectedHand = null }
                 })
-                actions.addView(GameUi.btn(context, "杠") {
+                actions.addView(GameUi.btn(context, UiStrings.t("game.gang")) {
                     sendMove(if (selectedHand != null) "gang $selectedHand" else "gang")
                 })
-                actions.addView(GameUi.btn(context, "胡") { sendMove("hu") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.hu")) { sendMove("hu") })
             }
             "claim" -> {
-                actions.addView(GameUi.btn(context, "碰") { sendMove("peng") })
-                actions.addView(GameUi.btn(context, "杠") { sendMove("gang") })
-                actions.addView(GameUi.btn(context, "胡") { sendMove("hu") })
-                actions.addView(GameUi.btn(context, "过") { sendMove("pass") })
-                actions.addView(GameUi.btn(context, "吃") { promptChi() })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.peng")) { sendMove("peng") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.gang")) { sendMove("gang") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.hu")) { sendMove("hu") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.skip")) { sendMove("pass") })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.chi")) { promptChi() })
             }
         }
     }
 
     private fun promptChi() {
         val input = EditText(context).apply {
-            hint = "两张牌，如 m2 m3"
+            hint = UiStrings.t("game.chi_hint")
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         android.app.AlertDialog.Builder(context)
-            .setTitle("吃牌（另两张）")
+            .setTitle(UiStrings.t("game.chi_title"))
             .setView(input)
-            .setPositiveButton("吃") { _, _ ->
+            .setPositiveButton(UiStrings.t("game.chi")) { _, _ ->
                 val t = input.text?.toString()?.trim().orEmpty()
                 if (t.isNotEmpty()) sendMove("chi $t")
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(UiStrings.t("common.cancel"), null)
             .show()
     }
 
@@ -788,7 +802,7 @@ class GamePanel @JvmOverloads constructor(
         }
         // 目标选择
         val targets = GameUi.row(context)
-        targets.addView(GameUi.label(context, "目标:", true))
+        targets.addView(GameUi.label(context, UiStrings.t("game.target"), true))
         s.seats.filter { it.name != myName && it.alive }.forEach { seat ->
             targets.addView(GameUi.chip(context, seat.name, selected = selectedTarget == seat.name) {
                 selectedTarget = seat.name
@@ -800,22 +814,22 @@ class GamePanel @JvmOverloads constructor(
         actions.removeAllViews()
         addCommonActions(s)
         if (s.isWaiting) {
-            actions.addView(GameUi.btn(context, "开始") { sendMove("开始"); send("/game show") })
-            actions.addView(GameUi.btn(context, "加入") { send("/game join") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.start")) { sendMove("开始"); send("/game show") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.join")) { send("/game join") })
         }
         if (s.isPlaying) {
-            actions.addView(GameUi.btn(context, "杀", enabled = selectedTarget != null) {
+            actions.addView(GameUi.btn(context, UiStrings.t("game.kill"), enabled = selectedTarget != null) {
                 val card = selectedHand
                 sendMove(if (card != null) "杀 $selectedTarget $card" else "杀 $selectedTarget")
                 afterSgs()
             })
-            actions.addView(GameUi.btn(context, "闪") { sendMove("闪"); afterSgs() })
-            actions.addView(GameUi.btn(context, "桃") { sendMove("桃"); afterSgs() })
-            actions.addView(GameUi.btn(context, "决斗", enabled = selectedTarget != null) {
+            actions.addView(GameUi.btn(context, UiStrings.t("game.dodge")) { sendMove("闪"); afterSgs() })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.peach")) { sendMove("桃"); afterSgs() })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.duel"), enabled = selectedTarget != null) {
                 sendMove("决斗 $selectedTarget"); afterSgs()
             })
-            actions.addView(GameUi.btn(context, "过") { sendMove("过"); afterSgs() })
-            actions.addView(GameUi.btn(context, "武将") { sendMove("武将") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.skip")) { sendMove("过"); afterSgs() })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.generals")) { sendMove("武将") })
         }
     }
 
@@ -843,25 +857,25 @@ class GamePanel @JvmOverloads constructor(
         actions.removeAllViews()
         addCommonActions(s)
         if (s.isWaiting) {
-            actions.addView(GameUi.btn(context, "开始") { sendMove("start"); afterWolf() })
-            actions.addView(GameUi.btn(context, "加入") { send("/game join") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.start")) { sendMove("start"); afterWolf() })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.join")) { send("/game join") })
         }
         when (s.state.lowercase()) {
             "night" -> {
-                actions.addView(GameUi.btn(context, "刀杀", enabled = selectedTarget != null) {
+                actions.addView(GameUi.btn(context, UiStrings.t("game.knife"), enabled = selectedTarget != null) {
                     sendMove("kill $selectedTarget"); afterWolf()
                 })
-                actions.addView(GameUi.btn(context, "查验", enabled = selectedTarget != null) {
+                actions.addView(GameUi.btn(context, UiStrings.t("game.check"), enabled = selectedTarget != null) {
                     sendMove("check $selectedTarget"); afterWolf()
                 })
-                actions.addView(GameUi.btn(context, "救人") { sendMove("save"); afterWolf() })
-                actions.addView(GameUi.btn(context, "毒人", enabled = selectedTarget != null) {
+                actions.addView(GameUi.btn(context, UiStrings.t("game.save")) { sendMove("save"); afterWolf() })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.poison"), enabled = selectedTarget != null) {
                     sendMove("poison $selectedTarget"); afterWolf()
                 })
-                actions.addView(GameUi.btn(context, "过") { sendMove("pass"); afterWolf() })
+                actions.addView(GameUi.btn(context, UiStrings.t("game.skip")) { sendMove("pass"); afterWolf() })
             }
             "day" -> {
-                actions.addView(GameUi.btn(context, "投票", enabled = selectedTarget != null) {
+                actions.addView(GameUi.btn(context, UiStrings.t("game.vote"), enabled = selectedTarget != null) {
                     sendMove("vote $selectedTarget"); afterWolf()
                 })
             }
@@ -875,52 +889,89 @@ class GamePanel @JvmOverloads constructor(
     // ---------- common ----------
 
     private fun addCommonActions(s: GameSnapshot) {
-        actions.addView(GameUi.btn(context, "刷新") { send("/game show") })
-        actions.addView(GameUi.btn(context, "席位") { send("/game seats") })
+        actions.addView(GameUi.btn(context, UiStrings.t("game.refresh")) { send("/game show") })
+        actions.addView(GameUi.btn(context, UiStrings.t("game.seats")) { send("/game seats") })
         if (s.isPlaying) {
-            actions.addView(GameUi.btn(context, "认负") {
-                confirmDanger("确认认负？", "认负后本局立刻结束，无法恢复。", "/game resign")
+            actions.addView(GameUi.btn(context, UiStrings.t("game.resign")) {
+                confirmDanger(UiStrings.t("game.confirm_resign_title"), UiStrings.t("game.confirm_resign_msg"), "/game resign")
             })
+            if (supportsUndo(s.kind)) {
+                actions.addView(GameUi.btn(context, UiStrings.t("game.undo")) {
+                    send("/game undo")
+                    toast(UiStrings.t("game.undo_sent"))
+                })
+            }
         }
         if (!s.isEnded) {
-            actions.addView(GameUi.btn(context, "结束") {
-                confirmDanger("确认结束棋局？", "结束后本局作废，无法恢复。", "/game end")
+            actions.addView(GameUi.btn(context, UiStrings.t("game.end")) {
+                confirmDanger(UiStrings.t("game.confirm_end_title"), UiStrings.t("game.confirm_end_msg"), "/game end")
             })
         }
         if (s.kind == GameKind.GO && s.isPlaying) {
-            actions.addView(GameUi.btn(context, "停一手") { sendMove("pass") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.pass")) { sendMove("pass") })
         }
         if (s.kind == GameKind.REVERSI && s.isPlaying) {
-            actions.addView(GameUi.btn(context, "停一手") { sendMove("pass") })
+            actions.addView(GameUi.btn(context, UiStrings.t("game.pass")) { sendMove("pass") })
         }
         if (s.isEnded) addNewGameActions()
     }
 
+    private fun supportsUndo(kind: GameKind): Boolean = when (kind) {
+        GameKind.XIANGQI, GameKind.CHESS, GameKind.GO, GameKind.GOMOKU, GameKind.DOUSHOU -> true
+        else -> false
+    }
+
+    private fun maybeUndoAsk(t: String) {
+        val self = Regex("""已向 .+ 发起悔棋|Undo request sent|你已发起悔棋|You requested undo""", RegexOption.IGNORE_CASE)
+        val done = Regex("""同意悔棋|拒绝了?.+悔棋|取消了悔棋|accepted undo|rejected .+undo|cancelled the undo|悔棋成功""", RegexOption.IGNORE_CASE)
+        val ask = Regex("""请求悔棋|requests undo""", RegexOption.IGNORE_CASE)
+        if (done.containsMatchIn(t) || self.containsMatchIn(t)) {
+            undoAskShowing = false
+            return
+        }
+        if (!ask.containsMatchIn(t) || self.containsMatchIn(t)) return
+        if (undoAskShowing) return
+        undoAskShowing = true
+        if (!visible) setPanelVisible(true)
+        android.app.AlertDialog.Builder(context)
+            .setTitle(UiStrings.t("game.undo_ask_title"))
+            .setMessage(t.ifBlank { UiStrings.t("game.undo_ask_msg") })
+            .setPositiveButton(UiStrings.t("game.undo_accept")) { _, _ ->
+                undoAskShowing = false
+                send("/game undo accept")
+                body.postDelayed({ send("/game show") }, 350)
+            }
+            .setNegativeButton(UiStrings.t("game.undo_reject")) { _, _ ->
+                undoAskShowing = false
+                send("/game undo reject")
+            }
+            .setOnCancelListener { undoAskShowing = false }
+            .show()
+    }
+
     private fun addNewGameActions() {
         val games = listOf(
-            "xiangqi" to "象棋", "chess" to "国际象棋", "go" to "围棋", "gomoku" to "五子",
-            "doushou" to "斗兽", "junqi" to "军棋", "darkchess" to "暗棋", "reversi" to "黑白",
-            "battleship" to "海战", "holdem" to "德州", "zjh" to "金花", "niutou" to "牛头",
-            "mahjong" to "麻将", "sanguo" to "三国杀", "werewolf" to "狼人",
+            "xiangqi", "chess", "go", "gomoku", "doushou", "junqi", "darkchess", "reversi",
+            "battleship", "holdem", "zjh", "niutou", "mahjong", "sanguo", "werewolf",
         )
-        games.forEach { (id, label) ->
-            actions.addView(GameUi.btn(context, label) { send("/game new $id") })
+        games.forEach { id ->
+            actions.addView(GameUi.btn(context, UiStrings.t("game.chip.$id")) { send("/game new $id") })
         }
     }
 
     private fun addLobbyActions() {
         actions.removeAllViews()
         addNewGameActions()
-        actions.addView(GameUi.btn(context, "列表") { send("/game list") })
-        actions.addView(GameUi.btn(context, "加入") { send("/game join") })
+        actions.addView(GameUi.btn(context, UiStrings.t("game.list")) { send("/game list") })
+        actions.addView(GameUi.btn(context, UiStrings.t("game.join")) { send("/game join") })
     }
 
     private fun confirmDanger(title: String, message: String, command: String) {
         android.app.AlertDialog.Builder(context)
             .setTitle(title)
             .setMessage(message)
-            .setPositiveButton("确定") { _, _ -> send(command) }
-            .setNegativeButton("取消", null)
+            .setPositiveButton(UiStrings.t("common.ok")) { _, _ -> send(command) }
+            .setNegativeButton(UiStrings.t("common.cancel"), null)
             .show()
     }
 

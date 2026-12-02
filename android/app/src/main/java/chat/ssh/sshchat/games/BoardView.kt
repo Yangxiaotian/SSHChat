@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import chat.ssh.sshchat.UiStrings
 import kotlin.math.min
 
 /**
@@ -259,8 +260,8 @@ class BoardView @JvmOverloads constructor(
             val midY = oy + 4.5f * cell
             textPaint.color = Color.parseColor("#5D4037")
             textPaint.textSize = cell * 0.42f
-            canvas.drawText("楚 河", ox + 2 * cell, midY + textPaint.textSize * 0.35f, textPaint)
-            canvas.drawText("汉 界", ox + 6 * cell, midY + textPaint.textSize * 0.35f, textPaint)
+            canvas.drawText(UiStrings.t("game.river"), ox + 2 * cell, midY + textPaint.textSize * 0.35f, textPaint)
+            canvas.drawText(UiStrings.t("game.border"), ox + 6 * cell, midY + textPaint.textSize * 0.35f, textPaint)
         }
 
         // 棋子画在交点

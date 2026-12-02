@@ -418,14 +418,14 @@ struct MusicPlayerView: View {
         NavigationStack {
             VStack(spacing: 16) {
                 if playback.loading && playback.songs.isEmpty {
-                    ProgressView("正在打开点歌…")
+                    ProgressView(L("music.opening"))
                         .frame(maxHeight: .infinity)
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "music.note")
                             .font(.system(size: 44))
                             .foregroundStyle(.green)
-                        Text(playback.current?.label ?? "点歌")
+                        Text(playback.current?.label ?? L("web.title.music"))
                             .font(.headline)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
@@ -453,7 +453,7 @@ struct MusicPlayerView: View {
                             playback.setPanelOpen(false)
                             onMinimize()
                         } label: {
-                            Label("最小化，继续播放", systemImage: "chevron.down")
+                            Label(L("music.minimize_keep"), systemImage: "chevron.down")
                                 .font(.body.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
@@ -488,17 +488,17 @@ struct MusicPlayerView: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("点歌")
+            .navigationTitle(L("web.title.music"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("最小化") {
+                    Button(L("common.minimize")) {
                         playback.setPanelOpen(false)
                         onMinimize()
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") {
+                    Button(L("common.close")) {
                         playback.close()
                         onClose()
                     }
@@ -522,7 +522,7 @@ struct MusicMiniBar: View {
                 Button(action: onOpen) {
                     HStack(spacing: 10) {
                         Image(systemName: "music.note")
-                        Text(playback.current?.label ?? "点歌")
+                        Text(playback.current?.label ?? L("web.title.music"))
                             .lineLimit(1)
                         Spacer(minLength: 0)
                     }

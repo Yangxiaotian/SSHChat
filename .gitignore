@@ -43,3 +43,5 @@ android/**/build/
 android/**/.cxx/
 *.apk
 *.aab
+
+ios/SourcePackages/

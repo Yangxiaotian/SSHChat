@@ -1,21 +1,24 @@
 package chat.ssh.sshchat.games
 
-enum class GameKind(val id: String, val title: String) {
-    XIANGQI("xiangqi", "中国象棋"),
-    CHESS("chess", "国际象棋"),
-    GO("go", "围棋"),
-    GOMOKU("gomoku", "五子棋"),
-    DOUSHOU("doushou", "斗兽棋"),
-    JUNQI("junqi", "军棋"),
-    DARKCHESS("darkchess", "暗棋"),
-    REVERSI("reversi", "黑白棋"),
-    BATTLESHIP("battleship", "海战棋"),
-    HOLDEM("holdem", "德州扑克"),
-    ZJH("zjh", "炸金花"),
-    NIUTOU("niutou", "谁是牛头王"),
-    MAHJONG("mahjong", "麻将"),
-    SANGUO("sanguo", "三国杀"),
-    WEREWOLF("werewolf", "狼人杀"),
+enum class GameKind(val id: String) {
+    XIANGQI("xiangqi"),
+    CHESS("chess"),
+    GO("go"),
+    GOMOKU("gomoku"),
+    DOUSHOU("doushou"),
+    JUNQI("junqi"),
+    DARKCHESS("darkchess"),
+    REVERSI("reversi"),
+    BATTLESHIP("battleship"),
+    HOLDEM("holdem"),
+    ZJH("zjh"),
+    NIUTOU("niutou"),
+    MAHJONG("mahjong"),
+    SANGUO("sanguo"),
+    WEREWOLF("werewolf");
+
+    val title: String
+        get() = chat.ssh.sshchat.UiStrings.t("game.kind.$id")
 }
 
 /** 棋盘快照：row 0 对应服务端文本棋盘第一行。 */

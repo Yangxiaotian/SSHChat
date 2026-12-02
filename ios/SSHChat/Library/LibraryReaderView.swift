@@ -456,24 +456,24 @@ struct LibraryReaderView: View {
     private var catalogPane: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("‹ 聊天") {
+                Button(L("common.back_chat")) {
                     model.hide()
                     dismiss()
                 }
                 .foregroundStyle(model.theme.accent)
                 Spacer()
-                Text("图书馆")
+                Text(L("library.title"))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(model.theme.text)
                 Spacer()
-                Button("刷新") { model.requestCatalog() }
+                Button(L("common.refresh")) { model.requestCatalog() }
                     .foregroundStyle(model.theme.accent)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .background(model.theme.chrome)
 
-            TextField("搜索书名 / 格式", text: $model.query)
+            TextField(L("library.search_hint"), text: $model.query)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)

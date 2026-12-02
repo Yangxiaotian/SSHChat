@@ -2,10 +2,19 @@ import Foundation
 
 enum CommandUsage {
     private static let storageKey = "sshchat.command-usage:v1"
+    private static var cachedCounts: [String: Int]?
 
     private static var counts: [String: Int] {
-        get { UserDefaults.standard.dictionary(forKey: storageKey) as? [String: Int] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: storageKey) }
+        get {
+            if let cachedCounts { return cachedCounts }
+            let loaded = UserDefaults.standard.dictionary(forKey: storageKey) as? [String: Int] ?? [:]
+            cachedCounts = loaded
+            return loaded
+        }
+        set {
+            cachedCounts = newValue
+            UserDefaults.standard.set(newValue, forKey: storageKey)
+        }
     }
 
     static func record(_ text: String) {
@@ -29,12 +38,15 @@ enum CommandUsage {
     }
 
     static func sort(_ items: [String], defaultOrder: [String]) -> [String] {
-        items.sorted { a, b in
-            let ca = count(for: a)
-            let cb = count(for: b)
+        guard items.count > 1 else { return items }
+        let c = counts
+        let index = Dictionary(uniqueKeysWithValues: defaultOrder.enumerated().map { ($0.element, $0.offset) })
+        return items.sorted { a, b in
+            let ca = c[a.lowercased()] ?? 0
+            let cb = c[b.lowercased()] ?? 0
             if ca != cb { return ca > cb }
-            let ia = defaultOrder.firstIndex(of: a) ?? Int.max
-            let ib = defaultOrder.firstIndex(of: b) ?? Int.max
+            let ia = index[a] ?? Int.max
+            let ib = index[b] ?? Int.max
             return ia < ib
         }
     }

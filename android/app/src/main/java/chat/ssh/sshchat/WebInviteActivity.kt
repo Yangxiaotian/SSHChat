@@ -51,13 +51,20 @@ class WebInviteActivity : AppCompatActivity() {
         isCanvas = intent.getBooleanExtra(EXTRA_CANVAS, false)
         isPiano = intent.getBooleanExtra(EXTRA_PIANO, false)
         isClock = intent.getBooleanExtra(EXTRA_CLOCK, false)
+        // Keep chrome language in sync even if this Activity was started after a toggle.
+        UiStrings.locale = UiLocale.load(this)
+
         if (url.isBlank() || (!isClock && key.isBlank())) {
-            Toast.makeText(this, "无效邀请", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, UiStrings.t("web.invalid_invite"), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
 
         binding.tvTitle.text = title
+        binding.btnClose.text = UiStrings.t("common.close")
+        binding.btnCloseFloating.text = UiStrings.t("common.close")
+        binding.btnMaximize.text = UiStrings.t("common.maximize")
+        binding.btnRestore.text = UiStrings.t("common.restore")
         binding.btnClose.setOnClickListener { finish() }
         binding.btnCloseFloating.setOnClickListener { finish() }
         // Canvas/piano/clock close lives in the page toolbar — do not overlay sync status / keys.
@@ -273,14 +280,14 @@ class WebInviteActivity : AppCompatActivity() {
             Intent(ctx, WebInviteActivity::class.java)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_KEY, key)
-                .putExtra(EXTRA_TITLE, "共享画布")
+                .putExtra(EXTRA_TITLE, UiStrings.t("web.title.canvas"))
                 .putExtra(EXTRA_CANVAS, true)
 
         fun piano(ctx: Context, url: String, key: String): Intent =
             Intent(ctx, WebInviteActivity::class.java)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_KEY, key)
-                .putExtra(EXTRA_TITLE, "房间钢琴")
+                .putExtra(EXTRA_TITLE, UiStrings.t("web.title.piano"))
                 .putExtra(EXTRA_CANVAS, true)
                 .putExtra(EXTRA_PIANO, true)
 
@@ -288,14 +295,14 @@ class WebInviteActivity : AppCompatActivity() {
             Intent(ctx, WebInviteActivity::class.java)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_KEY, key)
-                .putExtra(EXTRA_TITLE, "上传文件")
+                .putExtra(EXTRA_TITLE, UiStrings.t("web.title.upload"))
                 .putExtra(EXTRA_CANVAS, false)
 
         fun clock(ctx: Context, url: String): Intent =
             Intent(ctx, WebInviteActivity::class.java)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_KEY, "")
-                .putExtra(EXTRA_TITLE, "棋钟")
+                .putExtra(EXTRA_TITLE, UiStrings.t("web.title.clock"))
                 .putExtra(EXTRA_CANVAS, true)
                 .putExtra(EXTRA_CLOCK, true)
 
@@ -303,7 +310,7 @@ class WebInviteActivity : AppCompatActivity() {
             Intent(ctx, WebInviteActivity::class.java)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_KEY, key)
-                .putExtra(EXTRA_TITLE, "点歌")
+                .putExtra(EXTRA_TITLE, UiStrings.t("web.title.music"))
                 .putExtra(EXTRA_CANVAS, false)
     }
 }

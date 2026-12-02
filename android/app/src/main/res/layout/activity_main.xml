@@ -65,6 +65,22 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true" />
+
+            <TextView
+                android:id="@+id/btnLang"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp"
+                android:text="EN"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Switch language" />
         </LinearLayout>
 
         <TextView
@@ -112,19 +128,19 @@
                 android:id="@+id/btnCopyPubkey"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="复制公钥" />
+                android:text="" />
 
             <Button
                 android:id="@+id/btnRestoreKey"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="从备份文件恢复密钥" />
+                android:text="" />
 
             <EditText
                 android:id="@+id/etHost"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="SSH 主机"
+                android:hint=""
                 android:textColor="#212121"
                 android:textColorHint="#9E9E9E"
                 android:inputType="textUri|textNoSuggestions"
@@ -134,7 +150,7 @@
                 android:id="@+id/etPort"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="SSH 端口"
+                android:hint=""
                 android:textColor="#212121"
                 android:textColorHint="#9E9E9E"
                 android:inputType="number"
@@ -144,7 +160,7 @@
                 android:id="@+id/etUsername"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="Linux 用户名"
+                android:hint=""
                 android:textColor="#212121"
                 android:textColorHint="#9E9E9E"
                 android:inputType="textNoSuggestions"
@@ -154,7 +170,7 @@
                 android:id="@+id/btnConnect"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="连接" />
+                android:text="" />
         </LinearLayout>
 
         <TextView
@@ -162,15 +178,16 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="未连接"
+            android:text=""
             android:textSize="12sp"
             android:textColor="#666666" />
 
         <TextView
+            android:id="@+id/tvChatHint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="气泡聊天；棋盘可左右滑 · 顶栏 A- / A+ 调字号"
+            android:text=""
             android:textSize="11sp"
             android:textColor="#888888" />
 
@@ -233,9 +250,10 @@
             android:orientation="horizontal">
 
             <TextView
+                android:id="@+id/labelSendTo"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="发送至"
+                android:text=""
                 android:textColor="#555555"
                 android:textSize="12sp" />
 
@@ -246,7 +264,7 @@
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:minHeight="40dp"
-                android:text="当前房间 #default"
+                android:text=""
                 android:textAllCaps="false"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -279,7 +297,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="按住说话"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_mic" />
@@ -288,7 +306,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="语音"
+                        android:id="@+id/labelVoice"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -305,7 +324,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="拍照，长按录像"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_camera" />
@@ -314,7 +333,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="拍照"
+                        android:id="@+id/labelPhoto"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -331,7 +351,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="发送文件"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_folder" />
@@ -340,7 +360,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="文件"
+                        android:id="@+id/labelFile"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -357,7 +378,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="共享画板"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_canvas" />
@@ -366,7 +387,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="画板"
+                        android:id="@+id/labelCanvas"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -383,7 +405,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="房间钢琴"
+                        android:contentDescription=""
                         android:minWidth="0dp"
                         android:minHeight="0dp"
                         android:padding="0dp"
@@ -394,7 +416,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="钢琴"
+                        android:id="@+id/labelPiano"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -411,7 +434,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="棋钟"
+                        android:contentDescription=""
                         android:minWidth="0dp"
                         android:minHeight="0dp"
                         android:padding="0dp"
@@ -422,7 +445,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="棋钟"
+                        android:id="@+id/labelClock"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -439,7 +463,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="棋盘"
+                        android:contentDescription=""
                         android:minWidth="0dp"
                         android:minHeight="0dp"
                         android:padding="0dp"
@@ -450,7 +474,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="棋盘"
+                        android:id="@+id/labelBoard"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -475,7 +500,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="清屏"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_clear" />
@@ -484,7 +509,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="清屏"
+                        android:id="@+id/labelClear"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -502,14 +528,15 @@
                         android:layout_height="56dp"
                         android:minWidth="0dp"
                         android:padding="0dp"
-                        android:text="断"
+                        android:text=""
                         android:textSize="14sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="断开"
+                        android:id="@+id/labelDisconnect"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -526,7 +553,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="图书馆"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_library" />
@@ -535,7 +562,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="图书馆"
+                        android:id="@+id/labelLibrary"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -552,7 +580,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="新闻"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_news" />
@@ -561,7 +589,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="新闻"
+                        android:id="@+id/labelNews"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -578,7 +607,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="点歌"
+                        android:contentDescription=""
                         android:minWidth="0dp"
                         android:minHeight="0dp"
                         android:padding="0dp"
@@ -589,7 +618,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="点歌"
+                        android:id="@+id/labelMusic"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -606,7 +636,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="房间剪贴板"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_pad" />
@@ -615,7 +645,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="便签"
+                        android:id="@+id/labelPad"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -632,7 +663,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="生成访客临时链接"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_guest" />
@@ -641,7 +672,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="访客"
+                        android:id="@+id/labelGuest"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -658,7 +690,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="生成 Agent 临时链接"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_agent" />
@@ -667,7 +699,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Agent"
+                        android:id="@+id/labelAgent"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -684,7 +717,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="房间投票"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_poll" />
@@ -693,7 +726,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="投票"
+                        android:id="@+id/labelPoll"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -710,7 +744,7 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_icon_btn"
-                        android:contentDescription="帮助"
+                        android:contentDescription=""
                         android:padding="12dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_help" />
@@ -719,7 +753,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="帮助"
+                        android:id="@+id/labelHelp"
+                        android:text=""
                         android:textColor="#666666"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -738,7 +773,7 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:background="@drawable/bg_icon_btn"
-                android:contentDescription="更多"
+                android:contentDescription=""
                 android:padding="8dp"
                 android:scaleType="centerInside"
                 android:src="@android:drawable/ic_input_add"
@@ -755,7 +790,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_icon_btn"
-                    android:hint="消息或 /命令"
+                    android:hint=""
                     android:textColor="#212121"
                     android:textColorHint="#9E9E9E"
                     android:imeOptions="actionSend"
@@ -773,7 +808,7 @@
                     android:layout_gravity="end|center_vertical"
                     android:layout_marginEnd="2dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="清除输入"
+                    android:contentDescription=""
                     android:padding="6dp"
                     android:scaleType="centerInside"
                     android:src="@android:drawable/ic_menu_close_clear_cancel"
@@ -813,7 +848,7 @@
                 android:layout_marginStart="4dp"
                 android:minWidth="0dp"
                 android:paddingHorizontal="12dp"
-                android:text="发送"
+                android:text=""
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -844,7 +879,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="正在录音"
+            android:text=""
             android:textColor="#FFFFFF"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -853,7 +888,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="松开手指发送"
+            android:text=""
             android:textColor="#E0E0E0"
             android:textSize="17sp" />
     </LinearLayout>

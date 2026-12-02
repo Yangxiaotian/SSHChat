@@ -9,22 +9,23 @@ struct SendTargetPickerView: View {
     @State private var showUserPrompt = false
 
     var body: some View {
+        let _ = model.localeVersion
         NavigationStack {
             List {
-                Section("房间") {
+                Section(L("send_to.section_room")) {
                     Button {
                         model.setSendTarget(.currentRoom(SendTargetStore.loadCurrentRoom()))
                         dismiss()
                     } label: {
-                        Text("当前房间 #\(SendTargetStore.loadCurrentRoom())")
+                        Text(L("send_to.current_room", ["room": SendTargetStore.loadCurrentRoom()]))
                     }
-                    Button("指定其他房间 #…") { showRoomPrompt = true }
-                    Button("指定用户（可离线留言/发文件）…") { showUserPrompt = true }
+                    Button(L("send_to.pick_room")) { showRoomPrompt = true }
+                    Button(L("send_to.pick_user_offline")) { showUserPrompt = true }
                 }
                 if !userChoices.isEmpty {
-                    Section("私聊") {
+                    Section(L("send_to.section_pm")) {
                         ForEach(userChoices, id: \.self) { nick in
-                            Button("私聊 \(nick)") {
+                            Button(L("send_to.pm", ["nick": nick])) {
                                 model.setSendTarget(.user(nick))
                                 dismiss()
                             }
@@ -32,21 +33,21 @@ struct SendTargetPickerView: View {
                     }
                 }
                 Section {
-                    Button("刷新在线用户") {
+                    Button(L("send_to.refresh_users")) {
                         model.refreshOnlineUsers()
                     }
                 }
             }
-            .navigationTitle("发送至")
+            .navigationTitle(L("send_to.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button(L("common.close")) { dismiss() }
                 }
             }
-            .alert("发送到房间", isPresented: $showRoomPrompt) {
-                TextField("房间名（不含 #）", text: $roomDraft)
-                Button("确定") {
+            .alert(L("send_to.room_title"), isPresented: $showRoomPrompt) {
+                TextField(L("send_to.room_hint"), text: $roomDraft)
+                Button(L("common.ok")) {
                     let r = roomDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                         .replacingOccurrences(of: "#", with: "")
                     if !r.isEmpty {
@@ -54,20 +55,20 @@ struct SendTargetPickerView: View {
                         dismiss()
                     }
                 }
-                Button("取消", role: .cancel) {}
+                Button(L("common.cancel"), role: .cancel) {}
             }
-            .alert("私聊指定用户", isPresented: $showUserPrompt) {
-                TextField("昵称", text: $userDraft)
-                Button("确定") {
+            .alert(L("send_to.user_title"), isPresented: $showUserPrompt) {
+                TextField(L("send_to.user_nick_hint"), text: $userDraft)
+                Button(L("common.ok")) {
                     let n = userDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !n.isEmpty {
                         model.setSendTarget(.user(n))
                         dismiss()
                     }
                 }
-                Button("取消", role: .cancel) {}
+                Button(L("common.cancel"), role: .cancel) {}
             } message: {
-                Text("对方不在线时，文字与文件都会以留言形式送达。")
+                Text(L("send_to.user_offline_msg"))
             }
         }
     }
