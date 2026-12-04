@@ -140,9 +140,10 @@ class BoardView @JvmOverloads constructor(
         val pad = dp(8f)
         val avail = (w - pad * 2).coerceAtLeast(1f)
         val wantH = if (style == Style.XIANGQI && b.cols > 1 && b.rows > 1) {
-            // 交点棋盘：宽跨 cols-1 格，高跨 rows-1 格（9×10 点 → 8×9）
-            val cellW = avail / (b.cols - 1)
-            cellW * (b.rows - 1) + pad * 2
+            // 交点棋盘外圈有 0.55*cell 边距给棋子；量高时要把边距算进去。
+            val m = 0.55f
+            val cellW = avail / (b.cols - 1 + m * 2)
+            cellW * (b.rows - 1 + m * 2) + pad * 2
         } else {
             val cellW = avail / b.cols
             cellW * b.rows + pad * 2
@@ -161,7 +162,11 @@ class BoardView @JvmOverloads constructor(
         if (b.rows <= 0 || b.cols <= 0) return
         val pad = dp(8f)
         if (style == Style.XIANGQI && b.cols > 1 && b.rows > 1) {
-            cell = min((width - pad * 2) / (b.cols - 1), (height - pad * 2) / (b.rows - 1))
+            val m = 0.55f
+            cell = min(
+                (width - pad * 2) / (b.cols - 1 + m * 2),
+                (height - pad * 2) / (b.rows - 1 + m * 2),
+            )
             ox = (width - cell * (b.cols - 1)) / 2f
             oy = (height - cell * (b.rows - 1)) / 2f
         } else {
@@ -283,7 +288,14 @@ class BoardView @JvmOverloads constructor(
                 fillPaint.style = Paint.Style.FILL
                 textPaint.color = if (red) Color.parseColor("#C62828") else Color.WHITE
                 canvas.drawText(tok.drop(1), cx, cy + textPaint.textSize * 0.35f, textPaint)
-                if (b.isLast(r, c)) canvas.drawCircle(cx, cy, pieceR + 2f, lastPaint)
+                if (b.isLast(r, c)) {
+                    // Dark green outer ring — orange looked like 红方 on black pieces.
+                    lastPaint.color = Color.parseColor("#1B5E20")
+                    lastPaint.strokeWidth = (cell * 0.08f).coerceAtLeast(2.5f)
+                    canvas.drawCircle(cx, cy, pieceR + 3f, lastPaint)
+                    lastPaint.color = Color.parseColor("#FF5722")
+                    lastPaint.strokeWidth = 3f
+                }
             }
         }
     }

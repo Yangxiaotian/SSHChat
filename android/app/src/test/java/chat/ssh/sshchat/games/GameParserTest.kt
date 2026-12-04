@@ -36,6 +36,33 @@ class GameParserTest {
         assertEquals("alice", snap.turnName)
         assertTrue(snap.board!!.cells.any { it == "r帅" })
         assertTrue(snap.board!!.cells.any { it == "b将" })
+        // Legacy !马 (no +/-): black just moved, so piece must stay black.
+        assertEquals("b马", snap.board!!.at(2, 6))
+        assertTrue(snap.board!!.isLast(2, 6))
+    }
+
+    @Test
+    fun xiangqiLastMoveKeepsSidePrefix() {
+        val lines = """
+            xiangqi 对局（playing）  红：alice   黑：bob
+               1   2   3   4   5   6   7   8   9
+              -车 -马 -象 -士 -将 -士 -象 -马 -车 
+               ·   ·   ·   ·   ·   ·   ·   ·   ·   
+               ·   -炮 ·   ·   ·   ·   ·   -炮 ·   
+               -卒 ·   -卒 ·   -卒 ·   -卒 ·   -卒 
+               ·   ·   ·   ·   ·   ·   ·   ·   ·   
+               ·   ·   ·   ·   ·   ·   ·   ·   ·   
+               +兵 ·   +兵 ·   +兵 ·   +兵 ·   +兵 
+               ·   +炮 ·   ·   ·   ·   !-马 +炮 ·   
+               ·   ·   ·   ·   ·   ·   ·   ·   ·   
+               +车 +马 +相 +仕 +帅 +仕 +相 +马 +车 
+            轮到 红方 alice 走子
+        """.trimIndent().lines()
+        val snap = GameParser.parseLatest(lines, "alice")
+        assertNotNull(snap)
+        assertEquals("b马", snap!!.board!!.at(7, 6))
+        assertTrue(snap.board!!.isLast(7, 6))
+        assertTrue(snap.board!!.at(7, 6).startsWith("b"))
     }
 
     @Test

@@ -19,8 +19,12 @@ struct BoardCanvasView: View {
             let layout: (cell: CGFloat, ox: CGFloat, oy: CGFloat) = {
                 guard let b, b.cols > 0, b.rows > 0 else { return (20, pad, pad) }
                 if style == .xiangqi, b.cols > 1, b.rows > 1 {
-                    let cell = min((geo.size.width - pad * 2) / CGFloat(b.cols - 1),
-                                   (geo.size.height - pad * 2) / CGFloat(b.rows - 1))
+                    // Board bg/pieces extend margin (0.55*cell) past the outer intersections.
+                    let m: CGFloat = 0.55
+                    let cell = min(
+                        (geo.size.width - pad * 2) / (CGFloat(b.cols - 1) + m * 2),
+                        (geo.size.height - pad * 2) / (CGFloat(b.rows - 1) + m * 2)
+                    )
                     let ox = (geo.size.width - cell * CGFloat(b.cols - 1)) / 2
                     let oy = (geo.size.height - cell * CGFloat(b.rows - 1)) / 2
                     return (cell, ox, oy)
@@ -92,7 +96,7 @@ struct BoardCanvasView: View {
                 }
             })
         }
-        .frame(minHeight: expanded ? 280 : 160, maxHeight: expanded ? .infinity : 280)
+        .frame(minHeight: expanded ? 120 : 160, maxHeight: expanded ? .infinity : 280)
         .background(Color(white: 0.97))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
@@ -188,9 +192,11 @@ struct BoardCanvasView: View {
                     .foregroundColor(red ? .red : .white),
                          at: CGPoint(x: cx, y: cy), anchor: .center)
                 if b.isLast(r, c) {
-                    ctx.stroke(Path(ellipseIn: CGRect(x: cx - pieceR - 2, y: cy - pieceR - 2,
-                                                      width: (pieceR + 2) * 2, height: (pieceR + 2) * 2)),
-                               with: .color(.orange), lineWidth: 2.5)
+                    // Dark green outer ring — orange looked like 红方 on black pieces.
+                    ctx.stroke(Path(ellipseIn: CGRect(x: cx - pieceR - 3, y: cy - pieceR - 3,
+                                                      width: (pieceR + 3) * 2, height: (pieceR + 3) * 2)),
+                               with: .color(Color(red: 0.106, green: 0.369, blue: 0.125)),
+                               lineWidth: max(2.5, cell * 0.08))
                 }
             }
         }

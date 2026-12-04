@@ -258,7 +258,8 @@ object GameParser {
 
     // ---------- xiangqi ----------
 
-    private val xqToken = Regex("""[+\-!][^\s·*+\-!]|·|\*""")
+    /** `!-+车` / `!+马` keep side; legacy `!马` still accepted. */
+    private val xqToken = Regex("""!?[+\-][^\s·*+\-!]|![帅仕相马兵将士象卒车炮]|·|\*""")
     private val xqRedOnly = "帅仕相兵"
     private val xqBlackOnly = "将士象卒"
 
@@ -279,6 +280,7 @@ object GameParser {
         val flipped = block.any { "己方在下方" in it || "you are at the bottom" in it } ||
             block.drop(1).firstOrNull { it.isNotBlank() }?.trim()?.startsWith("一") == true
         val (turnSide, turnName) = findTurn(block)
+        // Last mover is opposite of side-to-move (legacy !马/车/炮 only).
         val moverRed = when (turnSide) {
             "red" -> false
             "black" -> true
@@ -296,17 +298,32 @@ object GameParser {
                         last += i
                     }
                     else -> {
-                        val sym = tok[1]
-                        val red = when (tok[0]) {
-                            '+' -> true
-                            '-' -> false
-                            else -> when (sym) {
+                        var body = tok
+                        if (body.startsWith("!")) {
+                            last += i
+                            body = body.removePrefix("!")
+                        }
+                        if (body.isEmpty()) {
+                            cells += ""
+                            return@forEachIndexed
+                        }
+                        val red: Boolean
+                        val sym: Char
+                        if (body[0] == '+' || body[0] == '-') {
+                            if (body.length < 2) {
+                                cells += ""
+                                return@forEachIndexed
+                            }
+                            red = body[0] == '+'
+                            sym = body[1]
+                        } else {
+                            sym = body[0]
+                            red = when (sym) {
                                 in xqRedOnly -> true
                                 in xqBlackOnly -> false
                                 else -> moverRed
                             }
                         }
-                        if (tok[0] == '!') last += i
                         val ch = if (sym in 'A'..'Z') xqChar(sym, red) else sym
                         cells += (if (red) "r" else "b") + ch
                     }

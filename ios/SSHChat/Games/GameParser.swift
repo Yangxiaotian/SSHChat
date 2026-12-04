@@ -284,7 +284,8 @@ enum GameParser {
 
     // MARK: - xiangqi
 
-    private static let xqToken = try! NSRegularExpression(pattern: #"[+\-!][^\s·*+\-!]|·|\*"#)
+    /// `!-+车` / `!+马` keep side; legacy `!马` still accepted.
+    private static let xqToken = try! NSRegularExpression(pattern: #"!?[+\-][^\s·*+\-!]|![帅仕相马兵将士象卒车炮]|·|\*"#)
     private static let xqRedOnly = CharacterSet(charactersIn: "帅仕相兵")
     private static let xqBlackOnly = CharacterSet(charactersIn: "将士象卒")
 
@@ -308,6 +309,7 @@ enum GameParser {
             || (block.dropFirst().first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })?
                 .trimmingCharacters(in: .whitespaces).hasPrefix("一") == true)
         let (turnSide, turnName) = findTurn(block)
+        // Last mover is opposite of side-to-move (legacy !马/车/炮 only).
         let moverRed: Bool = {
             switch turnSide {
             case "red": return false
@@ -322,21 +324,25 @@ enum GameParser {
                 let i = r * 9 + c
                 if tok == "·" { cells.append(""); continue }
                 if tok == "*" { cells.append(""); last.insert(i); continue }
-                let chars = Array(tok)
-                guard chars.count >= 2 else { cells.append(""); continue }
-                let mark = chars[0]
-                let sym = chars[1]
-                let red: Bool = {
-                    switch mark {
-                    case "+": return true
-                    case "-": return false
-                    default:
-                        if String(sym).rangeOfCharacter(from: xqRedOnly) != nil { return true }
-                        if String(sym).rangeOfCharacter(from: xqBlackOnly) != nil { return false }
-                        return moverRed
-                    }
-                }()
-                if mark == "!" { last.insert(i) }
+                var body = tok
+                if body.hasPrefix("!") {
+                    last.insert(i)
+                    body = String(body.dropFirst())
+                }
+                let chars = Array(body)
+                guard !chars.isEmpty else { cells.append(""); continue }
+                let red: Bool
+                let sym: Character
+                if chars[0] == "+" || chars[0] == "-" {
+                    guard chars.count >= 2 else { cells.append(""); continue }
+                    red = chars[0] == "+"
+                    sym = chars[1]
+                } else {
+                    sym = chars[0]
+                    if String(sym).rangeOfCharacter(from: xqRedOnly) != nil { red = true }
+                    else if String(sym).rangeOfCharacter(from: xqBlackOnly) != nil { red = false }
+                    else { red = moverRed }
+                }
                 let ch: Character = (sym >= "A" && sym <= "Z") ? xqChar(sym, red: red) : sym
                 cells.append((red ? "r" : "b") + String(ch))
             }

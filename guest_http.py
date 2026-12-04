@@ -89,6 +89,8 @@ _TEXTS = {
         "ghint_piece": "先点己方棋子，再点目标格",
         "ghint_dark": "点问号翻面；或先点己子再点目标",
         "ghint_card": "社交/牌类请看聊天，在输入框操作",
+        "griver": "楚 河",
+        "gborder": "汉 界",
         "gpromo": "升变选择",
         "gpromo_q": "后",
         "gpromo_r": "车",
@@ -179,6 +181,8 @@ _TEXTS = {
         "ghint_piece": "Tap your piece, then the destination",
         "ghint_dark": "Tap ? to flip, or tap a piece then a destination",
         "ghint_card": "Social/card games: follow chat and type in the box",
+        "griver": "Chu River",
+        "gborder": "Han Border",
         "gpromo": "Promote to",
         "gpromo_q": "Queen",
         "gpromo_r": "Rook",
@@ -338,6 +342,8 @@ def _ui_pack(lang: str, *, agent: bool = False) -> dict:
         "ghint_piece": text["ghint_piece"],
         "ghint_dark": text["ghint_dark"],
         "ghint_card": text["ghint_card"],
+        "griver": text.get("griver", "楚 河"),
+        "gborder": text.get("gborder", "汉 界"),
         "gpromo": text["gpromo"],
         "gpromo_q": text["gpromo_q"],
         "gpromo_r": text["gpromo_r"],
@@ -679,19 +685,63 @@ function collectRows(block, cols, maxRows, tokRe, numbered) {
   }
   return {rows: rows, labels: labels};
 }
+function xqChar(letter, red) {
+  if (letter === 'R') return '车';
+  if (letter === 'H' || letter === 'N') return '马';
+  if (letter === 'E' || letter === 'B') return red ? '相' : '象';
+  if (letter === 'A') return red ? '仕' : '士';
+  if (letter === 'G' || letter === 'K') return red ? '帅' : '将';
+  if (letter === 'C') return '炮';
+  if (letter === 'S' || letter === 'P') return red ? '兵' : '卒';
+  return letter;
+}
 function parseXiangqi(s, block) {
-  var pack = collectRows(block, 9, 10, /[+\-!][^\s·*+\-!]|·|\*/g, false);
+  /* !-+车 / !+马 (side kept); legacy !马 also accepted. */
+  var pack = collectRows(block, 9, 10, /!?[+\-][^\s·*+\-!]|![帅仕相马兵将士象卒车炮]|·|\*/g, false);
   if (pack.rows.length !== 10) return;
-  s.flipped = block.some(function (ln) { return ln.indexOf('己方在下方') >= 0 || /you are at the bottom/i.test(ln); });
+  var flipped = false;
+  for (var i = 0; i < block.length; i++) {
+    var ln = block[i] || '';
+    if (ln.indexOf('己方在下方') >= 0 || /you are at the bottom/i.test(ln)) flipped = true;
+  }
+  if (!flipped) {
+    for (var j = 1; j < block.length; j++) {
+      var t = (block[j] || '').replace(/^\s+/, '');
+      if (!t) continue;
+      if (t.charAt(0) === '一') flipped = true;
+      break;
+    }
+  }
+  s.flipped = flipped;
+  var redOnly = '帅仕相兵', blackOnly = '将士象卒';
+  /* Last mover is opposite of side to move — used only for legacy !马/车/炮. */
+  var moverRed = true;
+  for (var ti = 0; ti < block.length; ti++) {
+    var tl = String(block[ti] || '');
+    if (/轮到\s*红|Red\s+\S+\s+to move|^Turn:\s*Red/i.test(tl)) { moverRed = false; break; }
+    if (/轮到\s*黑|Black\s+\S+\s+to move|^Turn:\s*Black/i.test(tl)) { moverRed = true; break; }
+  }
   var cells = [], last = {};
   for (var r = 0; r < 10; r++) for (var c = 0; c < 9; c++) {
-    var tok = pack.rows[r][c], i = r * 9 + c;
+    var tok = pack.rows[r][c], idx = r * 9 + c;
     if (tok === '·') { cells.push(''); continue; }
-    if (tok === '*') { cells.push(''); last[i] = 1; continue; }
-    var red = tok.charAt(0) === '+' || '帅仕相兵'.indexOf(tok.charAt(1)) >= 0;
-    if (tok.charAt(0) === '-') red = false;
-    if (tok.charAt(0) === '!') last[i] = 1;
-    cells.push((red ? 'r' : 'b') + tok.slice(1));
+    if (tok === '*') { cells.push(''); last[idx] = 1; continue; }
+    if (tok.charAt(0) === '!') {
+      last[idx] = 1;
+      tok = tok.slice(1);
+    }
+    var sym, red;
+    if (tok.charAt(0) === '+' || tok.charAt(0) === '-') {
+      red = tok.charAt(0) === '+';
+      sym = tok.charAt(1);
+    } else {
+      sym = tok.charAt(0);
+      if (redOnly.indexOf(sym) >= 0) red = true;
+      else if (blackOnly.indexOf(sym) >= 0) red = false;
+      else red = moverRed;
+    }
+    var ch = (sym >= 'A' && sym <= 'Z') ? xqChar(sym, red) : sym;
+    cells.push((red ? 'r' : 'b') + ch);
   }
   s.board = {rows: 10, cols: 9, cells: cells, last: last, rowLabels: [], colLabels: []};
 }
@@ -1008,12 +1058,25 @@ function boardPadX() {
   return (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
 }
 function boardCellSize(b) {
-  var ww = window.innerWidth || document.documentElement.clientWidth || 320;
-  var wh = window.innerHeight || document.documentElement.clientHeight || 480;
+  var ww = (window.visualViewport && window.visualViewport.width) ||
+    window.innerWidth || document.documentElement.clientWidth || 320;
+  var wh = (window.visualViewport && window.visualViewport.height) ||
+    window.innerHeight || document.documentElement.clientHeight || 480;
   /* gbody 左右 padding 未扣时，棋盘会略宽于可视区，手机端右侧被 overflow 裁掉一点 */
   var availW = Math.max(1, ww - boardPadX() - 2);
-  var cell = Math.floor(Math.min(availW / b.cols, (wh - chromeH()) / b.rows));
+  var availH = Math.max(1, wh - chromeH() - 8);
+  /* 象棋交点制：宽≈(cols+0.1)*cell，高≈(rows+0.1)*cell（含外边距） */
+  if (snap && snap.kind === 'xiangqi') {
+    var xq = Math.floor(Math.min(availW / (b.cols + 0.1), availH / (b.rows + 0.1)));
+    return xq < 18 ? 18 : xq;
+  }
+  var cell = Math.floor(Math.min(availW / b.cols, availH / b.rows));
   return cell < 18 ? 18 : cell;
+}
+function xqMargin(cell) { return cell * 0.55; }
+function xqExtent(b, cell) {
+  var m = xqMargin(cell);
+  return { w: (b.cols - 1) * cell + 2 * m, h: (b.rows - 1) * cell + 2 * m, m: m };
 }
 function stoneStars(n) {
   if (n === 19) return [3, 9, 15];
@@ -1125,16 +1188,189 @@ function renderStonesBoard(boardEl, b, ended) {
   canvas.onclick = tap;
   canvas.ontouchend = tap;
 }
+function drawXiangqiCorner(ctx, cx, cy, cell) {
+  var s = cell * 0.14, g = cell * 0.08;
+  ctx.beginPath();
+  ctx.moveTo(cx - g - s, cy - g); ctx.lineTo(cx - g, cy - g);
+  ctx.moveTo(cx - g, cy - g - s); ctx.lineTo(cx - g, cy - g);
+  ctx.moveTo(cx + g, cy - g); ctx.lineTo(cx + g + s, cy - g);
+  ctx.moveTo(cx + g, cy - g - s); ctx.lineTo(cx + g, cy - g);
+  ctx.moveTo(cx - g - s, cy + g); ctx.lineTo(cx - g, cy + g);
+  ctx.moveTo(cx - g, cy + g); ctx.lineTo(cx - g, cy + g + s);
+  ctx.moveTo(cx + g, cy + g); ctx.lineTo(cx + g + s, cy + g);
+  ctx.moveTo(cx + g, cy + g); ctx.lineTo(cx + g, cy + g + s);
+  ctx.stroke();
+}
+function drawXiangqiCanvas(canvas, b, cell) {
+  var ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  var ext = xqExtent(b, cell), m = ext.m, ox = m, oy = m;
+  canvas.width = ext.w;
+  canvas.height = ext.h;
+  canvas.style.width = ext.w + 'px';
+  canvas.style.height = ext.h + 'px';
+  ctx.fillStyle = '#dec7a0';
+  ctx.fillRect(0, 0, ext.w, ext.h);
+  ctx.strokeStyle = '#5d4037';
+  var r, c;
+  for (r = 0; r < b.rows; r++) {
+    var y = oy + r * cell;
+    ctx.lineWidth = (r === 0 || r === b.rows - 1) ? 2 : 1;
+    ctx.beginPath();
+    ctx.moveTo(ox, y);
+    ctx.lineTo(ox + (b.cols - 1) * cell, y);
+    ctx.stroke();
+  }
+  for (c = 0; c < b.cols; c++) {
+    var x = ox + c * cell;
+    ctx.lineWidth = (c === 0 || c === b.cols - 1) ? 2 : 1;
+    if (c === 0 || c === b.cols - 1 || b.rows < 10) {
+      ctx.beginPath();
+      ctx.moveTo(x, oy);
+      ctx.lineTo(x, oy + (b.rows - 1) * cell);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(x, oy);
+      ctx.lineTo(x, oy + 4 * cell);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x, oy + 5 * cell);
+      ctx.lineTo(x, oy + (b.rows - 1) * cell);
+      ctx.stroke();
+    }
+  }
+  if (b.rows >= 10 && b.cols >= 9) {
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(ox + 3 * cell, oy); ctx.lineTo(ox + 5 * cell, oy + 2 * cell);
+    ctx.moveTo(ox + 5 * cell, oy); ctx.lineTo(ox + 3 * cell, oy + 2 * cell);
+    ctx.moveTo(ox + 3 * cell, oy + 7 * cell); ctx.lineTo(ox + 5 * cell, oy + 9 * cell);
+    ctx.moveTo(ox + 5 * cell, oy + 7 * cell); ctx.lineTo(ox + 3 * cell, oy + 9 * cell);
+    ctx.stroke();
+    var marks = [[2,1],[2,7],[7,1],[7,7],[3,0],[3,2],[3,4],[3,6],[3,8],[6,0],[6,2],[6,4],[6,6],[6,8]];
+    for (var i = 0; i < marks.length; i++)
+      drawXiangqiCorner(ctx, ox + marks[i][1] * cell, oy + marks[i][0] * cell, cell);
+  }
+  if (b.rows >= 10) {
+    ctx.fillStyle = '#5d4037';
+    ctx.font = '600 ' + Math.floor(cell * 0.42) + 'px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var midY = oy + 4.5 * cell;
+    ctx.fillText(L.griver || '楚 河', ox + 2 * cell, midY);
+    ctx.fillText(L.gborder || '汉 界', ox + 6 * cell, midY);
+  }
+  var pieceR = cell * 0.38;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold ' + Math.floor(cell * 0.42) + 'px sans-serif';
+  for (r = 0; r < b.rows; r++) for (c = 0; c < b.cols; c++) {
+    var tok = b.cells[r * b.cols + c] || '';
+    var cx = ox + c * cell, cy = oy + r * cell;
+    var sel = fromCell && fromCell[0] === r && fromCell[1] === c;
+    if (!tok) {
+      if (b.last && b.last[r * b.cols + c]) {
+        /* Dark tick — orange looked like a red piece on e-ink/phone. */
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * 0.12, 0, Math.PI * 2);
+        ctx.strokeStyle = '#3e2723';
+        ctx.lineWidth = Math.max(2, cell * 0.06);
+        ctx.stroke();
+      }
+      continue;
+    }
+    var red = tok.charAt(0) === 'r';
+    ctx.beginPath();
+    ctx.arc(cx, cy, pieceR, 0, Math.PI * 2);
+    ctx.fillStyle = red ? '#fff8e1' : '#212121';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = red ? '#c62828' : '#fafafa';
+    ctx.stroke();
+    ctx.fillStyle = red ? '#c62828' : '#fff';
+    ctx.fillText(cellLabel(tok), cx, cy);
+    if (b.last && b.last[r * b.cols + c]) {
+      /* Outer dark ring — not orange/red (confused with 红方). */
+      ctx.beginPath();
+      ctx.arc(cx, cy, pieceR + 3, 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(2.5, cell * 0.08);
+      ctx.strokeStyle = '#1b5e20';
+      ctx.stroke();
+    }
+    if (sel) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, pieceR + 4, 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#1b5e20';
+      ctx.stroke();
+    }
+  }
+}
+function hitXiangqiCell(ev, canvas, b, cell) {
+  var rect = canvas.getBoundingClientRect();
+  var clientX = (ev.changedTouches && ev.changedTouches[0])
+    ? ev.changedTouches[0].clientX : ev.clientX;
+  var clientY = (ev.changedTouches && ev.changedTouches[0])
+    ? ev.changedTouches[0].clientY : ev.clientY;
+  var x = (clientX - rect.left) * (canvas.width / Math.max(rect.width, 1));
+  var y = (clientY - rect.top) * (canvas.height / Math.max(rect.height, 1));
+  var m = xqMargin(cell);
+  var c = Math.round((x - m) / cell);
+  var r = Math.round((y - m) / cell);
+  if (r < 0 || c < 0 || r >= b.rows || c >= b.cols) return null;
+  var cx = m + c * cell, cy = m + r * cell;
+  if (Math.abs(x - cx) > cell * 0.48 || Math.abs(y - cy) > cell * 0.48) return null;
+  return [r, c];
+}
+function renderXiangqiBoard(boardEl, b, ended) {
+  boardEl.className = 'xiangqi';
+  boardEl.style.background = 'transparent';
+  var canvas = document.createElement('canvas');
+  canvas.id = 'gxq';
+  canvas.style.display = 'block';
+  canvas.style.margin = '0 auto';
+  canvas.style.touchAction = 'manipulation';
+  var cell = boardCellSize(b);
+  var ext = xqExtent(b, cell);
+  drawXiangqiCanvas(canvas, b, cell);
+  boardEl.style.width = ext.w + 'px';
+  boardEl.style.height = ext.h + 'px';
+  boardEl.style.maxHeight = 'none';
+  boardEl.appendChild(canvas);
+  if (ended) return;
+  var lock = 0;
+  function tap(ev) {
+    var now = Date.now();
+    if (now < lock) return;
+    lock = now + 450;
+    try { if (ev && ev.preventDefault) ev.preventDefault(); } catch (e) {}
+    /* cell from canvas width so hit-test matches drawn grid (cols+0.1). */
+    var cellNow = canvas.width / (b.cols + 0.1);
+    var rc = hitXiangqiCell(ev, canvas, b, cellNow);
+    if (rc) onCell(rc[0], rc[1]);
+  }
+  canvas.onclick = tap;
+  canvas.ontouchend = tap;
+}
 function fitBoard() {
   if (!gOpen || !snap || !snap.board) return;
   var boardEl = document.getElementById('gboard');
   if (!boardEl || boardEl.className === 'ntw') return;
   var b = snap.board;
   var cell = boardCellSize(b);
+  boardEl.style.maxHeight = 'none';
+  if (boardEl.className === 'xiangqi') {
+    var ext = xqExtent(b, cell);
+    boardEl.style.width = ext.w + 'px';
+    boardEl.style.height = ext.h + 'px';
+    var xq = document.getElementById('gxq');
+    if (xq) drawXiangqiCanvas(xq, b, cell);
+    return;
+  }
   var bw = cell * b.cols, bh = cell * b.rows;
   boardEl.style.width = bw + 'px';
   boardEl.style.height = bh + 'px';
-  boardEl.style.maxHeight = 'none';
   if (boardEl.className === 'stones') {
     var canvas = document.getElementById('gstone');
     if (canvas) drawStonesCanvas(canvas, b, cell);
@@ -1197,7 +1433,8 @@ function renderGame() {
   }
   var ended = isEnded(snap);
   var result = snap.result || lastResult || '';
-  stat.textContent = ended && result ? result : snap.header;
+  /* xq1 = xiangqi !+/- last-move parse live. Missing ⇒ stale guest JS. */
+  stat.textContent = (ended && result ? result : snap.header) + (snap.kind === 'xiangqi' ? ' · xq1' : '');
   if (!gOpen) setGameOpen(true);
   /* Hide new-game picker only while a live game is on the board. */
   neu.className = (!ended && (snap.board || snap.kind === 'niutou')) ? 'hid' : '';
@@ -1218,9 +1455,11 @@ function renderGame() {
     if (keepPromo) showPromo(keepPromo.mv, keepPromo.white);
     return;
   }
-  /* Match mobile: go / gomoku / reversi stones sit on line intersections. */
+  /* Match mobile: go/gomoku/reversi on intersections; xiangqi river/palace board. */
   if (isStoneKind(snap.kind)) {
     renderStonesBoard(boardEl, b, ended);
+  } else if (snap.kind === 'xiangqi') {
+    renderXiangqiBoard(boardEl, b, ended);
   } else {
     var isChess = snap.kind === 'chess';
     if (isChess) boardEl.className = 'chess';
@@ -1407,6 +1646,8 @@ button {{ padding:.55rem .7rem; font-size:15px; }}
 #game.gfs #gboard {{ max-height:none; margin:0 auto; overflow:hidden; }}
 #gboard.stones {{ background:transparent; margin:0 auto; }}
 #gboard.stones canvas {{ display:block; margin:0 auto; }}
+#gboard.xiangqi {{ background:transparent; margin:0 auto; }}
+#gboard.xiangqi canvas {{ display:block; margin:0 auto; }}
 #game.gfs #gnew.hid {{ display:none; }}
 </style>
 </head>

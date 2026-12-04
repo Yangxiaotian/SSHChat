@@ -1,9 +1,9 @@
 {
   "android": {
-    "versionCode": 88,
-    "versionName": "0.3.75",
+    "versionCode": 89,
+    "versionName": "0.3.76",
     "apkFile": "SSHChat-latest.apk",
-    "builtAt": "2026-12-02T03:56:49Z",
-    "sizeBytes": 9752584
+    "builtAt": "2026-12-04T13:26:53Z",
+    "sizeBytes": 9752316
   }
 }

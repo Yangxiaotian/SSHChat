@@ -489,6 +489,7 @@ struct GamePanelView: View {
                 onTap: { r, c in model.onBoardTap(r: r, c: c, primary: true) }
             )
             .frame(maxWidth: .infinity, maxHeight: big ? .infinity : 280)
+            .layoutPriority(1)
             if s.kind == .battleship, let b2 = s.board2 {
                 Text(s.isSetup ? L("game.enemy_place_phase") : L("game.enemy_fire"))
                     .font(.caption2).foregroundColor(.secondary)
@@ -500,7 +501,7 @@ struct GamePanelView: View {
                     expanded: big,
                     onTap: { r, c in model.onBoardTap(r: r, c: c, primary: false) }
                 )
-                .frame(maxWidth: .infinity, maxHeight: big ? 240 : 160)
+                .frame(maxWidth: .infinity, maxHeight: big ? 160 : 160)
             }
             actionScroll {
                 commonActions(s)
@@ -519,6 +520,7 @@ struct GamePanelView: View {
                     chip(L("game.ready")) { model.sendMove("ready") }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: big ? .infinity : nil, alignment: .top)
     }
@@ -890,14 +892,16 @@ struct GamePanelView: View {
     }
 }
 
-/// 真正全屏棋盘：盖住聊天；保留顶部安全区，避免「还原」落在刘海点不到。
+/// 真正全屏棋盘：盖住聊天；限制在安全区内，避免棋盘+按钮超出屏幕。
 struct GamePanelFullscreenView: View {
     @ObservedObject var model: GameBoardModel
 
     var body: some View {
-        GamePanelView(model: model, fullscreen: true)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color.white.ignoresSafeArea())
-            .preferredColorScheme(.light)
+        GeometryReader { geo in
+            GamePanelView(model: model, fullscreen: true)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+        }
+        .background(Color.white.ignoresSafeArea())
+        .preferredColorScheme(.light)
     }
 }

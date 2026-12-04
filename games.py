@@ -4135,7 +4135,7 @@ _XQ_NOTATION_RE = re.compile(
     r"([进退平])"
     r"([一二三四五六七八九1-9]+)$"
 )
-_XQ_CELL_W = 4  # 每格显示宽度；+车 / -车 / !车（上一步）适配 SSH 等宽字体
+_XQ_CELL_W = 4  # 每格显示宽度；+车 / -车 / !-车（上一步）适配 SSH 等宽字体
 _XQ_MARK_RE = re.compile(r"\{\{/?[RB]\}\}")
 
 
@@ -4162,9 +4162,10 @@ def _xq_cell_body(cell: int, *, highlight: bool) -> str:
     side = _xq_piece_side(cell)
     assert side is not None
     sym = _XQ_SYM_RED[pt] if side == _XQ_RED else _XQ_SYM_BLACK[pt]
-    if highlight:
-        return "!" + sym
-    return ("+" if side == _XQ_RED else "-") + sym
+    # Keep +/- on last-move cells. Plain "!马/车/炮" loses side (same glyph both
+    # colors) and guests/mobile then paint black's last piece as red.
+    body = ("+" if side == _XQ_RED else "-") + sym
+    return ("!" + body) if highlight else body
 
 
 def _xq_col_label(col: int, side: int) -> str:
