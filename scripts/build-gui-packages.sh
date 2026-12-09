@@ -94,7 +94,9 @@ else
   echo "error: venv activate script not found under $PACKVENV" >&2
   exit 1
 fi
-pip install -q -r "$ROOT/requirements-gui.txt" -r "$ROOT/requirements-packaging.txt"
+python -m pip install -q --upgrade pip
+# prefer-binary: bcrypt 5.1+ may lack wheels for this macOS/Python and needs Rust
+pip install -q --prefer-binary -r "$ROOT/requirements-gui.txt" -r "$ROOT/requirements-packaging.txt"
 mkdir -p "$ARTIFACT_DIR"
 PYINST=(
   python -m PyInstaller
@@ -104,6 +106,11 @@ PYINST=(
   --name SSHChat
   --paths "$ROOT"
   --hidden-import sshchat_client_util
+  --hidden-import gui_games
+  --hidden-import gui_games.panel
+  --hidden-import gui_games.parser
+  --hidden-import gui_games.board_canvas
+  --hidden-import gui_games.models
   --hidden-import PIL
   --hidden-import PIL.Image
   --collect-all paramiko

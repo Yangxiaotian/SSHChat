@@ -40,6 +40,7 @@ except ImportError:
     print("请先安装图形客户端依赖: pip install -r requirements-gui.txt", file=sys.stderr)
     sys.exit(1)
 
+from gui_games import GamePanel
 from sshchat_client_util import (
     default_client_config_path,
     load_bundled_site_config,
@@ -2652,14 +2653,26 @@ class SSHChatGUI:
         self.room_list.bind("<ButtonRelease-1>", self._on_room_list_click, add="+")
         self.room_list.bind("<<ListboxSelect>>", self._on_room_selected)
 
+        chat_col = ttk.Frame(body)
+        chat_col.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._chat_pane = ttk.Panedwindow(chat_col, orient=tk.VERTICAL)
+        self._chat_pane.pack(fill=tk.BOTH, expand=True)
+
+        self._game_panel = GamePanel(
+            self._chat_pane,
+            on_send=self._send_game_command,
+            on_visibility=self._on_game_panel_visibility,
+        )
+        self._chat_pane.add(self._game_panel, weight=0)
+
         self.log = scrolledtext.ScrolledText(
-            body,
+            self._chat_pane,
             height=20,
             wrap=tk.WORD,
             font=mono,
             state=tk.DISABLED,
         )
-        self.log.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._chat_pane.add(self.log, weight=1)
         self.log.tag_configure("meta", foreground="#7f8c8d")
         self.log.tag_configure("me", foreground="#2e7d32")
         self.log.tag_configure("peer", foreground="#1565c0")
@@ -2676,6 +2689,7 @@ class SSHChatGUI:
         self.log.bind("<<Paste>>", self._on_paste_file, add="+")
         # DISABLED Text swallows tag_bind on Aqua/Win; handle clicks at widget level.
         self.log.bind("<Button-1>", self._on_log_click, add="+")
+        self.root.after(80, self._sync_game_pane_sash)
 
         bot = ttk.Frame(self.root)
         bot.pack(fill=tk.X, padx=8, pady=(0, 8))
@@ -2757,6 +2771,9 @@ class SSHChatGUI:
         )
         self.btn_clock, _ = self._pack_icon_btn(
             self._input_row, "⏱", "棋钟", self._start_clock
+        )
+        self.btn_game, _ = self._pack_icon_btn(
+            self._input_row, "♟", "棋盘", self._toggle_game_panel
         )
         self.btn_guest, _ = self._pack_icon_btn(
             self._input_row, "🔗", "临时访客链接", self._start_guest
@@ -3239,6 +3256,7 @@ class SSHChatGUI:
             and not self._paste_pending.get("consumed")
         ):
             self._fail_paste("已切换房间")
+        prev = self._active_room
         self._ensure_room(room)
         self._hide_send_target_picker()
         self._active_room = room
@@ -3247,9 +3265,25 @@ class SSHChatGUI:
         self._render_active_room()
         if self._send_target_kind == "room":
             self._refresh_send_target_button()
+        if room != prev:
+            try:
+                self._game_panel.set_active_room(room)
+            except Exception:
+                pass
         if send_switch and self._chan and not self._chan.closed:
             try:
                 self._chan_send_bytes((f"/switch {room}\n").encode("utf-8"))
+            except Exception:
+                pass
+        # Match Electron: refresh this room's board after a room switch.
+        if (
+            room != prev
+            and self._chan
+            and not self._chan.closed
+            and self._game_panel.is_visible()
+        ):
+            try:
+                self._send_game_command("/game show")
             except Exception:
                 pass
 
@@ -3385,6 +3419,43 @@ class SSHChatGUI:
         self._append_chat_line(f"[*] 正在开启棋钟…（{cmd}）", local_sent=True)
         try:
             self._chan_send_bytes((cmd + "\n").encode("utf-8"))
+        except Exception as e:
+            messagebox.showerror("SSHChat", f"发送失败: {e}")
+
+    def _toggle_game_panel(self) -> None:
+        self._game_panel.my_name = (
+            self._session_user or self.var_user.get().strip()
+        )
+        self._game_panel.toggle()
+
+    def _on_game_panel_visibility(self, _show: bool) -> None:
+        self.root.after_idle(self._sync_game_pane_sash)
+
+    def _sync_game_pane_sash(self) -> None:
+        """Keep the board pane height in sync with collapse/expand."""
+        try:
+            pane = self._chat_pane
+            total = max(int(pane.winfo_height()), 120)
+            want = int(self._game_panel.preferred_height())
+            # sash position = height of first pane
+            sash = max(24, min(want, total - 80))
+            pane.sashpos(0, sash)
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _send_game_command(self, cmd: str) -> None:
+        """Send a /game … command from the board panel (same path as toolbar)."""
+        if not self._chan or self._chan.closed:
+            messagebox.showwarning("SSHChat", "请先连接")
+            return
+        line = (cmd or "").strip()
+        if not line:
+            return
+        try:
+            outbound = self._outbound_text(line)
+            if outbound.startswith("/"):
+                self._append_chat_line(f"[*] {outbound}", local_sent=True)
+            self._chan_send_bytes((outbound + "\n").encode("utf-8"))
         except Exception as e:
             messagebox.showerror("SSHChat", f"发送失败: {e}")
 
@@ -4134,6 +4205,15 @@ class SSHChatGUI:
         if parsed:
             room, sender, body = parsed
             room_for_line = room or self._active_room
+            # Feed board panel from [*] lines into the line's room (not a global buffer).
+            if sender == "*":
+                try:
+                    self._game_panel.my_name = (
+                        self._session_user or self.var_user.get().strip()
+                    )
+                    self._game_panel.feed_line(body, room=room_for_line)
+                except Exception:
+                    pass
             if room:
                 prefix += f"[#{room}] "
             me = self.var_user.get().strip()
@@ -4525,6 +4605,10 @@ class SSHChatGUI:
 
     def _clear_active_room(self, announce: bool = True) -> None:
         self._room_history[self._active_room] = []
+        try:
+            self._game_panel.clear_room(self._active_room)
+        except Exception:
+            pass
         self._render_active_room()
         if announce:
             self._append_room_entry(
@@ -5339,6 +5423,11 @@ class SSHChatGUI:
         self._open_canvas_tokens.clear()
         self._open_piano_urls.clear()
         self._open_canvas_urls.clear()
+        try:
+            self._game_panel.clear()
+            self._game_panel.set_visible(False)
+        except Exception:
+            pass
         if clear_log:
             self._rooms_order = ["default"]
             self._active_room = "default"
