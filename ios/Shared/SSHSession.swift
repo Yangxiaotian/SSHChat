@@ -15,6 +15,7 @@ actor SSHSession {
         port: Int,
         username: String,
         privateSeed: Data,
+        password: String? = nil,
         onLine: @escaping @MainActor @Sendable (_ line: String, _ serverBell: Bool) -> Void,
         onStatus: @escaping @Sendable (String) -> Void,
         onDisconnect: @escaping @Sendable (String?) -> Void
@@ -22,8 +23,13 @@ actor SSHSession {
         await disconnect()
         onStatus("连接中 \(host):\(port) …")
 
-        let pk = try Curve25519.Signing.PrivateKey(rawRepresentation: privateSeed)
-        let auth = SSHAuthenticationMethod.ed25519(username: username, privateKey: pk)
+        let auth: SSHAuthenticationMethod
+        if let pw = password, !pw.isEmpty {
+            auth = .passwordBased(username: username, password: pw)
+        } else {
+            let pk = try Curve25519.Signing.PrivateKey(rawRepresentation: privateSeed)
+            auth = .ed25519(username: username, privateKey: pk)
+        }
 
         let client = try await SSHClient.connect(
             host: host,

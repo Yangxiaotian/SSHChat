@@ -18,6 +18,13 @@ final class GameBoardModel: ObservableObject {
     @Published var undoAskMessage: String?
     @Published var undoAskPresented = false
 
+    struct PendingChessPromotion {
+        let fromSq: String
+        let toSq: String
+        let isWhite: Bool
+    }
+    @Published var pendingPromotion: PendingChessPromotion?
+
     var myName = ""
     var onSend: ((String) -> Void)?
     private var undoAskShowing = false
@@ -68,6 +75,7 @@ final class GameBoardModel: ObservableObject {
         undoAskShowing = false
         undoAskPresented = false
         undoAskMessage = nil
+        pendingPromotion = nil
     }
 
     func feedLine(_ text: String) {
@@ -240,12 +248,29 @@ final class GameBoardModel: ObservableObject {
         let sq = "\(files[c])\(ranks[r])"
         if let from = selected {
             let fromSq = "\(files[from.1])\(ranks[from.0])"
+            let piece = b.at(from.0, from.1)
+            let fromRank = ranks[from.0]
+            let toRank = ranks[r]
             selected = nil
-            if fromSq != sq { sendMove("\(fromSq)\(sq)") }
+            if fromSq != sq {
+                let isWhitePromo = piece == "♙" && fromRank == 7 && toRank == 8 && abs(from.1 - c) <= 1
+                let isBlackPromo = piece == "♟" && fromRank == 2 && toRank == 1 && abs(from.1 - c) <= 1
+                if isWhitePromo || isBlackPromo {
+                    pendingPromotion = PendingChessPromotion(fromSq: fromSq, toSq: sq, isWhite: isWhitePromo)
+                } else {
+                    sendMove("\(fromSq)\(sq)")
+                }
+            }
         } else {
             guard !b.at(r, c).isEmpty else { return }
             selected = (r, c)
         }
+    }
+
+    func choosePromotion(_ code: String) {
+        guard let promo = pendingPromotion else { return }
+        pendingPromotion = nil
+        sendMove("\(promo.fromSq)\(promo.toSq)\(code)")
     }
 
     private func tapMovePiece(_ s: GameSnapshot, _ r: Int, _ c: Int) {
@@ -384,6 +409,7 @@ private extension String {
 struct GamePanelView: View {
     @ObservedObject var model: GameBoardModel
     var fullscreen: Bool = false
+    var fillHeight: Bool = false
     @Environment(\.dismiss) private var dismiss
     @State private var confirmResign = false
     @State private var confirmEnd = false
@@ -398,7 +424,9 @@ struct GamePanelView: View {
                 Button(fullscreen ? L("common.restore") : L("common.maximize")) {
                     if fullscreen {
                         model.maximized = false
+                        #if !os(macOS)
                         dismiss()
+                        #endif
                     } else {
                         model.maximized = true
                     }
@@ -430,7 +458,7 @@ struct GamePanelView: View {
             }
         }
         .padding(fullscreen ? 12 : 8)
-        .frame(maxWidth: .infinity, maxHeight: fullscreen ? .infinity : nil, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: (fullscreen || fillHeight) ? .infinity : nil, alignment: .top)
         .background(fullscreen ? Color.white : Color(white: 0.98))
         .clipShape(RoundedRectangle(cornerRadius: fullscreen ? 0 : 10))
         .overlay(
@@ -448,6 +476,21 @@ struct GamePanelView: View {
             Button(L("common.cancel"), role: .cancel) {}
         } message: {
             Text(L("game.confirm_end_msg"))
+        }
+        .confirmationDialog(
+            L("game.promote_title"),
+            isPresented: Binding(
+                get: { model.pendingPromotion != nil },
+                set: { if !$0 { model.pendingPromotion = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            let isWhite = model.pendingPromotion?.isWhite ?? true
+            Button("\(isWhite ? "♕" : "♛") \(L("game.promote_queen"))") { model.choosePromotion("q") }
+            Button("\(isWhite ? "♖" : "♜") \(L("game.promote_rook"))") { model.choosePromotion("r") }
+            Button("\(isWhite ? "♗" : "♝") \(L("game.promote_bishop"))") { model.choosePromotion("b") }
+            Button("\(isWhite ? "♘" : "♞") \(L("game.promote_knight"))") { model.choosePromotion("n") }
+            Button(L("common.cancel"), role: .cancel) { model.pendingPromotion = nil }
         }
         .alert(L("game.undo_ask_title"), isPresented: $model.undoAskPresented) {
             Button(L("game.undo_accept")) { model.respondUndo(accept: true) }
@@ -478,7 +521,7 @@ struct GamePanelView: View {
     // MARK: board
 
     private func boardGame(_ s: GameSnapshot) -> some View {
-        let big = fullscreen
+        let big = fullscreen || fillHeight
         return VStack(alignment: .leading, spacing: 6) {
             BoardCanvasView(
                 board: s.board,

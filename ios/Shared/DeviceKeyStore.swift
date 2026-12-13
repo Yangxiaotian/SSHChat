@@ -46,6 +46,9 @@ enum DeviceKeyStore {
         let seed = priv.rawRepresentation
         #if os(watchOS)
         let comment = "sshchat-watch"
+        #elseif os(macOS)
+        let host = (Host.current().localizedName ?? "Mac").replacingOccurrences(of: " ", with: "-")
+        let comment = "sshchat-macos@\(host)"
         #else
         let model = UIDevice.current.model.replacingOccurrences(of: " ", with: "-")
         let comment = "sshchat-ios@\(model)"
@@ -105,8 +108,12 @@ enum DeviceKeyStore {
     }
 
     private static func durableURL() -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("SSHChat", isDirectory: true)
+        #if os(macOS)
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        #else
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #endif
+        let dir = base.appendingPathComponent("SSHChat", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(durableName)
     }

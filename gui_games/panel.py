@@ -46,6 +46,11 @@ _UI = {
     "confirm_end_msg": "确定结束本房对局？",
     "confirm_ok": "确定",
     "confirm_cancel": "取消",
+    "promote_title": "兵升变 — 选择变子",
+    "promote_queen": "后 (Q)",
+    "promote_rook": "车 (R)",
+    "promote_bishop": "象 (B)",
+    "promote_knight": "马 (N)",
 }
 
 _LOBBY_KINDS = (
@@ -428,10 +433,51 @@ class GamePanel(ttk.Frame):
             return
         fr, fc = self._from_cell
         from_sq = f"{files[fc]}{ranks[fr]}"
+        piece = b.at(fr, fc)
+        from_rank = ranks[fr]
+        to_rank = ranks[r]
         self._from_cell = None
         self._board.set_board(b, style="chess", selected=None)
-        if from_sq != sq:
+        if from_sq == sq:
+            return
+        is_white_promo = piece == "♙" and from_rank == 7 and to_rank == 8 and abs(fc - c) <= 1
+        is_black_promo = piece == "♟" and from_rank == 2 and to_rank == 1 and abs(fc - c) <= 1
+        if is_white_promo or is_black_promo:
+            self._prompt_chess_promotion(from_sq, sq, is_white=is_white_promo)
+        else:
             self._send_move(f"{from_sq}{sq}")
+
+    def _prompt_chess_promotion(self, from_sq: str, to_sq: str, *, is_white: bool) -> None:
+        dlg = tk.Toplevel(self)
+        dlg.title(_UI["promote_title"])
+        dlg.transient(self.winfo_toplevel())
+        dlg.resizable(False, False)
+
+        ttk.Label(dlg, text=_UI["promote_title"], padding=(12, 10, 12, 6)).pack()
+        row = ttk.Frame(dlg, padding=(12, 4, 12, 8))
+        row.pack()
+
+        choices = (
+            ("q", "♕" if is_white else "♛", _UI["promote_queen"]),
+            ("r", "♖" if is_white else "♜", _UI["promote_rook"]),
+            ("b", "♗" if is_white else "♝", _UI["promote_bishop"]),
+            ("n", "♘" if is_white else "♞", _UI["promote_knight"]),
+        )
+
+        def _pick(code: str) -> None:
+            try:
+                dlg.destroy()
+            except tk.TclError:
+                pass
+            self._send_move(f"{from_sq}{to_sq}{code}")
+
+        for code, glyph, label in choices:
+            ttk.Button(row, text=f"{glyph} {label}", width=10, command=lambda ch=code: _pick(ch)).pack(
+                side=tk.LEFT, padx=4
+            )
+        ttk.Button(dlg, text=_UI["confirm_cancel"], command=dlg.destroy).pack(pady=(0, 10))
+        dlg.grab_set()
+        dlg.focus_set()
 
     def _tap_darkchess(self, s: GameSnapshot, r: int, c: int) -> None:
         """Face-down tap → flip; face-up select → move."""

@@ -456,10 +456,46 @@ class GamePanel @JvmOverloads constructor(
             val fr = from.first
             val fc = from.second
             val fromSq = "${files[fc]}${ranks[fr]}"
+            val piece = b.at(fr, fc)
+            val fromRank = ranks[fr]
+            val toRank = ranks[r]
             fromCell = null
             boardView.selected = null
-            if (fromSq != sq) sendMove("$fromSq$sq")
+            if (fromSq == sq) return
+            val isWhitePromo = piece == "♙" && fromRank == 7 && toRank == 8 && kotlin.math.abs(fc - c) <= 1
+            val isBlackPromo = piece == "♟" && fromRank == 2 && toRank == 1 && kotlin.math.abs(fc - c) <= 1
+            if (isWhitePromo || isBlackPromo) {
+                showChessPromotionDialog(fromSq, sq, isWhitePromo)
+            } else {
+                sendMove("$fromSq$sq")
+            }
         }
+    }
+
+    private fun showChessPromotionDialog(fromSq: String, toSq: String, isWhite: Boolean) {
+        val codes = arrayOf("q", "r", "b", "n")
+        val labels = if (isWhite) {
+            arrayOf(
+                "♕ ${UiStrings.t("game.promote_queen")}",
+                "♖ ${UiStrings.t("game.promote_rook")}",
+                "♗ ${UiStrings.t("game.promote_bishop")}",
+                "♘ ${UiStrings.t("game.promote_knight")}",
+            )
+        } else {
+            arrayOf(
+                "♛ ${UiStrings.t("game.promote_queen")}",
+                "♜ ${UiStrings.t("game.promote_rook")}",
+                "♝ ${UiStrings.t("game.promote_bishop")}",
+                "♞ ${UiStrings.t("game.promote_knight")}",
+            )
+        }
+        android.app.AlertDialog.Builder(context)
+            .setTitle(UiStrings.t("game.promote_title"))
+            .setItems(labels) { _, which ->
+                sendMove("$fromSq$toSq${codes[which]}")
+            }
+            .setNegativeButton(UiStrings.t("common.cancel"), null)
+            .show()
     }
 
     private fun tapMovePiece(s: GameSnapshot, r: Int, c: Int) {
