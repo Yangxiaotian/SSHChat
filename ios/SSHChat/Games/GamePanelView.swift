@@ -30,6 +30,9 @@ final class GameBoardModel: ObservableObject {
     private var undoAskShowing = false
 
     private var buffer: [String] = []
+    private var optimisticBase: GameSnapshot?
+    /// True after a fresh board header arrives while a local move is waiting for the server.
+    private var optimisticSawBoard = false
     private var pendingStone: (Int, Int)?
     private var battleshipShipIdx = 0
     private var junqiPieceIdx = 0
@@ -76,6 +79,8 @@ final class GameBoardModel: ObservableObject {
         undoAskPresented = false
         undoAskMessage = nil
         pendingPromotion = nil
+        optimisticBase = nil
+        optimisticSawBoard = false
     }
 
     func feedLine(_ text: String) {
@@ -92,7 +97,21 @@ final class GameBoardModel: ObservableObject {
             buffer.removeFirst(min(40, buffer.count))
         }
         buffer.append(t)
+        if optimisticBase != nil, BoardMove.rejected(t) {
+            rollbackOptimistic()
+            return
+        }
+        if optimisticBase != nil, GameParser.detectHeader(t) != nil {
+            optimisticSawBoard = true
+        }
         guard let parsed = GameParser.parseLatest(lines: buffer, myName: myName) else { return }
+        // Keep the local move until the server sends a new board. An unchanged
+        // re-dump means the move was rejected, even if the refusal text was missed.
+        if optimisticBase != nil {
+            if !optimisticSawBoard { return }
+            optimisticBase = nil
+            optimisticSawBoard = false
+        }
         snapshot = parsed
         if visible {
             refreshSelection()
@@ -246,23 +265,30 @@ final class GameBoardModel: ObservableObject {
         let ranks = b.rowLabels.isEmpty ? Array((1...8).reversed()) : b.rowLabels
         guard r < ranks.count, c < files.count else { return }
         let sq = "\(files[c])\(ranks[r])"
+        let tok = b.at(r, c)
         if let from = selected {
+            if from.0 == r && from.1 == c {
+                selected = nil
+                return
+            }
+            if sameSidePiece(s, b.at(from.0, from.1), tok) {
+                selected = (r, c)
+                return
+            }
             let fromSq = "\(files[from.1])\(ranks[from.0])"
             let piece = b.at(from.0, from.1)
             let fromRank = ranks[from.0]
             let toRank = ranks[r]
             selected = nil
-            if fromSq != sq {
-                let isWhitePromo = piece == "♙" && fromRank == 7 && toRank == 8 && abs(from.1 - c) <= 1
-                let isBlackPromo = piece == "♟" && fromRank == 2 && toRank == 1 && abs(from.1 - c) <= 1
-                if isWhitePromo || isBlackPromo {
-                    pendingPromotion = PendingChessPromotion(fromSq: fromSq, toSq: sq, isWhite: isWhitePromo)
-                } else {
-                    sendMove("\(fromSq)\(sq)")
-                }
+            let isWhitePromo = piece == "♙" && fromRank == 7 && toRank == 8 && abs(from.1 - c) <= 1
+            let isBlackPromo = piece == "♟" && fromRank == 2 && toRank == 1 && abs(from.1 - c) <= 1
+            if isWhitePromo || isBlackPromo {
+                pendingPromotion = PendingChessPromotion(fromSq: fromSq, toSq: sq, isWhite: isWhitePromo)
+            } else {
+                sendMove("\(fromSq)\(sq)")
             }
         } else {
-            guard !b.at(r, c).isEmpty else { return }
+            guard canSelectPiece(s, tok) else { return }
             selected = (r, c)
         }
     }
@@ -283,14 +309,21 @@ final class GameBoardModel: ObservableObject {
                     sendMove("flip \(srv.0) \(srv.1)")
                     return
                 }
-                guard !tok.isEmpty else { return }
+                guard canSelectPiece(s, tok) else { return }
                 selected = (r, c)
                 return
             }
             let fr = selected!.0, fc = selected!.1
+            if fr == r && fc == c {
+                selected = nil
+                return
+            }
+            if sameSidePiece(s, b.at(fr, fc), tok) {
+                selected = (r, c)
+                return
+            }
             let fromSrv = displayToServer(s, fr, fc)
             selected = nil
-            if fr == r && fc == c { return }
             sendMove("move \(fromSrv.0) \(fromSrv.1) \(srv.0) \(srv.1)")
             return
         }
@@ -301,14 +334,20 @@ final class GameBoardModel: ObservableObject {
             return
         }
         if selected == nil {
-            let tok = b.at(r, c)
-            guard !tok.isEmpty, tok != "?" else { return }
+            guard canSelectPiece(s, b.at(r, c)) else { return }
             selected = (r, c)
         } else {
             let fr = selected!.0, fc = selected!.1
+            if fr == r && fc == c {
+                selected = nil
+                return
+            }
+            if sameSidePiece(s, b.at(fr, fc), b.at(r, c)) {
+                selected = (r, c)
+                return
+            }
             let fromSrv = displayToServer(s, fr, fc)
             selected = nil
-            if fr == r && fc == c { return }
             switch s.kind {
             case .xiangqi:
                 sendMove("coord \(fromSrv.0) \(fromSrv.1) \(srv.0) \(srv.1)")
@@ -318,6 +357,64 @@ final class GameBoardModel: ObservableObject {
                 sendMove("\(fromSrv.0) \(fromSrv.1) \(srv.0) \(srv.1)")
             }
         }
+    }
+
+    private func samePlayer(_ a: String, _ b: String) -> Bool {
+        if a.isEmpty || b.isEmpty { return false }
+        if a == b { return true }
+        let cut = CharacterSet(charactersIn: " (（")
+        let aa = a.components(separatedBy: cut).first ?? a
+        let bb = b.components(separatedBy: cut).first ?? b
+        return !aa.isEmpty && aa == bb
+    }
+
+    private func mySide(_ s: GameSnapshot) -> String? {
+        guard !myName.isEmpty else { return nil }
+        if s.kind == .darkchess {
+            if samePlayer(s.players["p1"] ?? "", myName), let side = s.players["p1side"], !side.isEmpty { return side }
+            if samePlayer(s.players["p2"] ?? "", myName), let side = s.players["p2side"], !side.isEmpty { return side }
+        }
+        for side in ["red", "black", "white", "blue"] {
+            if samePlayer(s.players[side] ?? "", myName) { return side }
+        }
+        if let turnName = s.turnName, samePlayer(turnName, myName) { return s.turnSide }
+        if s.flipped {
+            switch s.kind {
+            case .chess: return "black"
+            case .xiangqi, .doushou: return "black"
+            default: break
+            }
+        }
+        return nil
+    }
+
+    private func pieceCamp(_ s: GameSnapshot, _ tok: String) -> String? {
+        guard !tok.isEmpty, tok != "?" else { return nil }
+        if s.kind == .chess {
+            if "♔♕♖♗♘♙".contains(tok) { return "white" }
+            if "♚♛♜♝♞♟".contains(tok) { return "black" }
+            return nil
+        }
+        if tok.hasPrefix("r") { return "r" }
+        if tok.hasPrefix("b") { return "b" }
+        return nil
+    }
+
+    private func canSelectPiece(_ s: GameSnapshot, _ tok: String) -> Bool {
+        guard let camp = pieceCamp(s, tok) else { return false }
+        guard let side = mySide(s) else { return true }
+        switch side {
+        case "white": return camp == "white"
+        case "red": return camp == "r"
+        case "black": return camp == "black" || camp == "b"
+        case "blue": return camp == "b"
+        default: return false
+        }
+    }
+
+    private func sameSidePiece(_ s: GameSnapshot, _ a: String, _ b: String) -> Bool {
+        guard let left = pieceCamp(s, a), let right = pieceCamp(s, b) else { return false }
+        return left == right
     }
 
     private func tapBattleship(_ s: GameSnapshot, _ r: Int, _ c: Int, primary: Bool) {
@@ -357,7 +454,32 @@ final class GameBoardModel: ObservableObject {
 
     // MARK: - actions
 
-    func sendMove(_ payload: String) { send("/game move \(payload)") }
+    func sendMove(_ payload: String) {
+        #if os(macOS)
+        if optimisticBase != nil { return }
+        if let snap = snapshot, let next = BoardMove.apply(snap, payload: payload, myName: myName) {
+            optimisticBase = snap
+            optimisticSawBoard = false
+            snapshot = next
+            refreshSelection()
+            updateStatus(next)
+        }
+        #endif
+        send("/game move \(payload)")
+    }
+
+    func rollbackOptimisticSend() {
+        rollbackOptimistic()
+    }
+
+    private func rollbackOptimistic() {
+        guard let base = optimisticBase else { return }
+        optimisticBase = nil
+        optimisticSawBoard = false
+        snapshot = base
+        refreshSelection()
+        updateStatus(base)
+    }
     func send(_ cmd: String) { onSend?(cmd) }
 
     func autoPlaceBattleship() {

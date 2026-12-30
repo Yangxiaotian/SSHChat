@@ -974,3 +974,233 @@ enum GameParser {
         )
     }
 }
+
+/// Local board update used by the Mac client before the server echo arrives.
+enum BoardMove {
+    static func rejected(_ line: String) -> Bool {
+        let t = line.lowercased()
+        let keys = [
+            "不是你的回合", "not your turn", "无法识别走法", "unrecognized move",
+            "该点已有", "occupied", "该走法不合法", "illegal",
+            "无法走子", "不能移动对方", "cannot move", "只能移动自己",
+            "禁手", "劫点", "禁入点", "自杀", "起点无子", "起点没有",
+            "对局已结束", "game has ended", "不是对局双方", "not one of the players",
+            "用法：/game move", "usage: /game move",
+        ]
+        return keys.contains { t.contains($0) }
+    }
+
+    static func apply(_ snap: GameSnapshot, payload: String, myName: String) -> GameSnapshot? {
+        guard snap.isPlaying, var board = snap.board else { return nil }
+        if let turn = snap.turnName, !myName.isEmpty, turn != myName { return nil }
+        let parts = payload.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        var next = snap
+        let ok: Bool
+        switch snap.kind {
+        case .chess:
+            ok = applyChess(&board, payload: payload.lowercased(), turn: snap.turnSide)
+        case .gomoku, .go:
+            ok = applyStone(&board, parts: parts, turn: snap.turnSide, capture: snap.kind == .go)
+        case .reversi:
+            ok = applyReversi(&board, parts: parts, turn: snap.turnSide)
+        case .xiangqi:
+            ok = parts.count == 5 && parts[0] == "coord"
+                && applyPiece(&board, from: serverCell(snap, board, parts[1], parts[2]),
+                              to: serverCell(snap, board, parts[3], parts[4]), turn: snap.turnSide)
+        case .doushou:
+            ok = parts.count == 4
+                && applyPiece(&board, from: labeledCell(board, parts[0], parts[1]),
+                              to: labeledCell(board, parts[2], parts[3]), turn: snap.turnSide)
+        default:
+            return nil
+        }
+        guard ok else { return nil }
+        next.board = board
+        flipTurn(&next)
+        return next
+    }
+
+    private static func flipTurn(_ snap: inout GameSnapshot) {
+        let order: [String]
+        switch snap.kind {
+        case .xiangqi: order = ["red", "black"]
+        case .chess, .go, .gomoku, .reversi: order = ["white", "black"]
+        case .doushou: order = ["red", "blue"]
+        default: return
+        }
+        guard let side = snap.turnSide, let i = order.firstIndex(of: side) else { return }
+        let nxt = order[(i + 1) % order.count]
+        snap.turnSide = nxt
+        snap.turnName = snap.players[nxt]
+    }
+
+    private static func squareIndex(_ sq: String, _ board: Board) -> Int? {
+        guard sq.count >= 2 else { return nil }
+        let file = String(sq.prefix(1))
+        guard let rank = Int(sq.dropFirst().prefix(1)) else { return nil }
+        let files = board.colLabels.isEmpty ? ["a", "b", "c", "d", "e", "f", "g", "h"] : board.colLabels
+        let ranks = board.rowLabels.isEmpty ? Array((1...8).reversed()) : board.rowLabels
+        guard let c = files.firstIndex(of: file), let r = ranks.firstIndex(of: rank) else { return nil }
+        return r * board.cols + c
+    }
+
+    private static func applyChess(_ board: inout Board, payload: String, turn: String?) -> Bool {
+        guard payload.count >= 4,
+              let fi = squareIndex(String(payload.prefix(2)), board),
+              let ti = squareIndex(String(payload.dropFirst(2).prefix(2)), board),
+              fi != ti else { return false }
+        let piece = board.cells[fi]
+        guard !piece.isEmpty else { return false }
+        let white = "♔♕♖♗♘♙".contains(piece)
+        if turn == "white", !white { return false }
+        if turn == "black", white { return false }
+        let cols = board.cols
+        let fc = fi % cols, tc = ti % cols
+        let fr = fi / cols, tr = ti / cols
+        var moved = piece
+        if payload.count >= 5, piece == "♙" || piece == "♟" {
+            let promo: [Character: String] = white
+                ? ["q": "♕", "r": "♖", "b": "♗", "n": "♘"]
+                : ["q": "♛", "r": "♜", "b": "♝", "n": "♞"]
+            moved = promo[payload.last!] ?? piece
+        }
+        let destEmpty = board.cells[ti].isEmpty
+        board.cells[ti] = moved
+        board.cells[fi] = ""
+        if (piece == "♙" || piece == "♟"), destEmpty, fc != tc {
+            let cap = fr * cols + tc
+            if board.cells[cap] == (white ? "♟" : "♙") { board.cells[cap] = "" }
+        }
+        if (piece == "♔" || piece == "♚"), abs(tc - fc) == 2 {
+            let rookFrom = tr * cols + (tc > fc ? cols - 1 : 0)
+            let rookTo = tr * cols + (tc > fc ? tc - 1 : tc + 1)
+            board.cells[rookTo] = board.cells[rookFrom]
+            board.cells[rookFrom] = ""
+        }
+        board.last = [fi, ti]
+        return true
+    }
+
+    private static func stoneColor(_ turn: String?) -> String? {
+        switch turn {
+        case "black": return "B"
+        case "white": return "W"
+        default: return nil
+        }
+    }
+
+    private static func cellIndex(_ parts: [String], _ board: Board) -> Int? {
+        guard parts.count == 2, let r = Int(parts[0]), let c = Int(parts[1]) else { return nil }
+        let rr = r - 1, cc = c - 1
+        guard rr >= 0, cc >= 0, rr < board.rows, cc < board.cols else { return nil }
+        return rr * board.cols + cc
+    }
+
+    private static func applyStone(_ board: inout Board, parts: [String], turn: String?, capture: Bool) -> Bool {
+        guard let i = cellIndex(parts, board), board.cells[i].isEmpty, let color = stoneColor(turn) else { return false }
+        board.cells[i] = color
+        if capture {
+            let opp = color == "B" ? "W" : "B"
+            for n in neighbors(i, board) where board.cells[n] == opp {
+                let group = group(at: n, board)
+                if liberties(group, board) == 0 {
+                    for g in group { board.cells[g] = "" }
+                }
+            }
+            let own = group(at: i, board)
+            if liberties(own, board) == 0 { return false }
+        }
+        board.last = [i]
+        return true
+    }
+
+    private static func applyReversi(_ board: inout Board, parts: [String], turn: String?) -> Bool {
+        guard let i = cellIndex(parts, board), board.cells[i].isEmpty, let color = stoneColor(turn) else { return false }
+        let opp = color == "B" ? "W" : "B"
+        let r0 = i / board.cols, c0 = i % board.cols
+        var flips: [Int] = []
+        for dr in -1...1 {
+            for dc in -1...1 where !(dr == 0 && dc == 0) {
+                var r = r0 + dr, c = c0 + dc
+                var line: [Int] = []
+                while r >= 0, c >= 0, r < board.rows, c < board.cols, board.cells[r * board.cols + c] == opp {
+                    line.append(r * board.cols + c)
+                    r += dr; c += dc
+                }
+                if !line.isEmpty, r >= 0, c >= 0, r < board.rows, c < board.cols,
+                   board.cells[r * board.cols + c] == color {
+                    flips.append(contentsOf: line)
+                }
+            }
+        }
+        guard !flips.isEmpty else { return false }
+        board.cells[i] = color
+        for f in flips { board.cells[f] = color }
+        board.last = [i]
+        return true
+    }
+
+    private static func serverCell(_ snap: GameSnapshot, _ board: Board, _ rs: String, _ cs: String) -> Int? {
+        guard let sr = Int(rs), let sc = Int(cs) else { return nil }
+        let r = snap.flipped ? board.rows - sr : sr - 1
+        let c = snap.flipped ? board.cols - sc : sc - 1
+        guard r >= 0, c >= 0, r < board.rows, c < board.cols else { return nil }
+        return r * board.cols + c
+    }
+
+    private static func labeledCell(_ board: Board, _ rs: String, _ cs: String) -> Int? {
+        guard let sr = Int(rs), let sc = Int(cs) else { return nil }
+        let r = board.rowLabels.firstIndex(of: sr) ?? (sr - 1)
+        let labels = board.colLabels.compactMap { Int($0) }
+        let c = labels.firstIndex(of: sc) ?? (sc - 1)
+        guard r >= 0, c >= 0, r < board.rows, c < board.cols else { return nil }
+        return r * board.cols + c
+    }
+
+    private static func applyPiece(_ board: inout Board, from: Int?, to: Int?, turn: String?) -> Bool {
+        guard let fi = from, let ti = to, fi != ti else { return false }
+        let piece = board.cells[fi]
+        guard piece.count >= 2 else { return false }
+        let side = String(piece.prefix(1))
+        if turn == "red", side != "r" { return false }
+        if turn == "black" || turn == "blue", side == "r" { return false }
+        let dest = board.cells[ti]
+        if dest == "河" || dest.hasPrefix("红") || dest.hasPrefix("黑") { return false }
+        if dest.count >= 2, dest.prefix(1) == piece.prefix(1) { return false }
+        board.cells[ti] = piece
+        board.cells[fi] = ""
+        board.last = [fi, ti]
+        return true
+    }
+
+    private static func neighbors(_ i: Int, _ board: Board) -> [Int] {
+        let r = i / board.cols, c = i % board.cols
+        var out: [Int] = []
+        if r > 0 { out.append(i - board.cols) }
+        if r + 1 < board.rows { out.append(i + board.cols) }
+        if c > 0 { out.append(i - 1) }
+        if c + 1 < board.cols { out.append(i + 1) }
+        return out
+    }
+
+    private static func group(at start: Int, _ board: Board) -> [Int] {
+        let color = board.cells[start]
+        var seen = Set<Int>([start])
+        var stack = [start]
+        while let i = stack.popLast() {
+            for n in neighbors(i, board) where !seen.contains(n) && board.cells[n] == color {
+                seen.insert(n)
+                stack.append(n)
+            }
+        }
+        return Array(seen)
+    }
+
+    private static func liberties(_ group: [Int], _ board: Board) -> Int {
+        var empty = Set<Int>()
+        for i in group {
+            for n in neighbors(i, board) where board.cells[n].isEmpty { empty.insert(n) }
+        }
+        return empty.count
+    }
+}

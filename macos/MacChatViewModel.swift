@@ -305,12 +305,20 @@ final class MacChatViewModel: ObservableObject {
     }
 
     func sendRaw(_ text: String) {
-        guard connected else { return }
+        guard connected else {
+            if text.hasPrefix("/game move") {
+                gameBoard.rollbackOptimisticSend()
+            }
+            return
+        }
         Task {
             do {
                 try await session.send(text)
             } catch {
                 appendSystem("发送失败：\(error.localizedDescription)")
+                if text.hasPrefix("/game move") {
+                    gameBoard.rollbackOptimisticSend()
+                }
             }
         }
     }

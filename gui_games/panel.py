@@ -425,21 +425,28 @@ class GamePanel(ttk.Frame):
         if r >= len(ranks) or c >= len(files):
             return
         sq = f"{files[c]}{ranks[r]}"
+        tok = b.at(r, c)
         if self._from_cell is None:
-            if not b.at(r, c):
+            if not self._can_select_piece(s, tok):
                 return
             self._from_cell = (r, c)
             self._board.set_board(b, style="chess", selected=(r, c))
             return
         fr, fc = self._from_cell
+        if fr == r and fc == c:
+            self._from_cell = None
+            self._board.set_board(b, style="chess", selected=None)
+            return
+        if self._same_side_piece(s, b.at(fr, fc), tok):
+            self._from_cell = (r, c)
+            self._board.set_board(b, style="chess", selected=(r, c))
+            return
         from_sq = f"{files[fc]}{ranks[fr]}"
         piece = b.at(fr, fc)
         from_rank = ranks[fr]
         to_rank = ranks[r]
         self._from_cell = None
         self._board.set_board(b, style="chess", selected=None)
-        if from_sq == sq:
-            return
         is_white_promo = piece == "♙" and from_rank == 7 and to_rank == 8 and abs(fc - c) <= 1
         is_black_promo = piece == "♟" and from_rank == 2 and to_rank == 1 and abs(fc - c) <= 1
         if is_white_promo or is_black_promo:
@@ -489,17 +496,23 @@ class GamePanel(ttk.Frame):
             if tok == "?":
                 self._send_move(f"flip {srv[0]} {srv[1]}")
                 return
-            if not tok or not (tok.startswith("r") or tok.startswith("b")):
+            if not self._can_select_piece(s, tok):
                 return
             self._from_cell = (r, c)
             self._board.set_board(b, style="darkchess", selected=(r, c))
             return
         fr, fc = self._from_cell
+        if fr == r and fc == c:
+            self._from_cell = None
+            self._board.set_board(b, style="darkchess", selected=None)
+            return
+        if self._same_side_piece(s, b.at(fr, fc), tok):
+            self._from_cell = (r, c)
+            self._board.set_board(b, style="darkchess", selected=(r, c))
+            return
         from_srv = self._display_to_server(s, fr, fc)
         self._from_cell = None
         self._board.set_board(b, style="darkchess", selected=None)
-        if fr == r and fc == c:
-            return
         self._send_move(
             f"move {from_srv[0]} {from_srv[1]} {srv[0]} {srv[1]}"
         )
@@ -508,22 +521,86 @@ class GamePanel(ttk.Frame):
         b = s.board
         assert b is not None
         if self._from_cell is None:
-            tok = b.at(r, c)
-            if not tok or tok == "?" or tok in {"河", "红穴", "黑穴", "红陷", "黑陷"}:
-                return
-            if not (tok.startswith("r") or tok.startswith("b")):
+            if not self._can_select_piece(s, b.at(r, c)):
                 return
             self._from_cell = (r, c)
             self._board.set_board(b, style=style_for_kind(s.kind), selected=(r, c))
             return
         fr, fc = self._from_cell
+        if fr == r and fc == c:
+            self._from_cell = None
+            self._board.set_board(b, style=style_for_kind(s.kind), selected=None)
+            return
+        if self._same_side_piece(s, b.at(fr, fc), b.at(r, c)):
+            self._from_cell = (r, c)
+            self._board.set_board(b, style=style_for_kind(s.kind), selected=(r, c))
+            return
         self._from_cell = None
         self._board.set_board(b, style=style_for_kind(s.kind), selected=None)
-        if fr == r and fc == c:
-            return
         from_srv = self._display_to_server(s, fr, fc)
         to_srv = self._display_to_server(s, r, c)
         if s.kind == GameKind.XIANGQI:
             self._send_move(f"coord {from_srv[0]} {from_srv[1]} {to_srv[0]} {to_srv[1]}")
         else:
             self._send_move(f"{from_srv[0]} {from_srv[1]} {to_srv[0]} {to_srv[1]}")
+
+    def _same_player(self, a: str, b: str) -> bool:
+        if not a or not b:
+            return False
+        if a == b:
+            return True
+        return a.split(" ", 1)[0].split("(", 1)[0].split("（", 1)[0] == b.split(" ", 1)[0].split("(", 1)[0].split("（", 1)[0]
+
+    def _my_side(self, s: GameSnapshot) -> str | None:
+        if not self.my_name:
+            return None
+        if s.kind == GameKind.DARKCHESS:
+            if self._same_player(s.players.get("p1", ""), self.my_name) and s.players.get("p1side"):
+                return s.players.get("p1side")
+            if self._same_player(s.players.get("p2", ""), self.my_name) and s.players.get("p2side"):
+                return s.players.get("p2side")
+        for side in ("red", "black", "white", "blue"):
+            if self._same_player(s.players.get(side, ""), self.my_name):
+                return side
+        if s.turn_name and self._same_player(s.turn_name, self.my_name):
+            return s.turn_side
+        if s.flipped and s.kind in (GameKind.CHESS, GameKind.XIANGQI, GameKind.DOUSHOU):
+            return "black"
+        return None
+
+    def _piece_camp(self, s: GameSnapshot, tok: str) -> str:
+        if not tok or tok == "?":
+            return ""
+        if s.kind == GameKind.CHESS:
+            if tok in "♔♕♖♗♘♙":
+                return "white"
+            if tok in "♚♛♜♝♞♟":
+                return "black"
+            return ""
+        if tok.startswith("r"):
+            return "r"
+        if tok.startswith("b"):
+            return "b"
+        return ""
+
+    def _can_select_piece(self, s: GameSnapshot, tok: str) -> bool:
+        camp = self._piece_camp(s, tok)
+        if not camp:
+            return False
+        side = self._my_side(s)
+        if not side:
+            return True
+        if side == "white":
+            return camp == "white"
+        if side == "red":
+            return camp == "r"
+        if side == "black":
+            return camp in ("black", "b")
+        if side == "blue":
+            return camp == "b"
+        return False
+
+    def _same_side_piece(self, s: GameSnapshot, a: str, b: str) -> bool:
+        left = self._piece_camp(s, a)
+        right = self._piece_camp(s, b)
+        return bool(left) and left == right

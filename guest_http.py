@@ -79,6 +79,7 @@ _TEXTS = {
         "gresign_sent": "已发送认输…",
         "gundo": "悔棋",
         "gundo_sent": "已请求悔棋，等对方同意…",
+        "gundo_sending": "正在请求悔棋…",
         "gundo_ask_title": "对方请求悔棋",
         "gundo_ask_msg": "是否同意撤销上一步？",
         "gundo_accept": "同意",
@@ -171,6 +172,7 @@ _TEXTS = {
         "gresign_sent": "Resign sent…",
         "gundo": "Undo",
         "gundo_sent": "Undo requested — waiting…",
+        "gundo_sending": "Requesting undo…",
         "gundo_ask_title": "Undo requested",
         "gundo_ask_msg": "Allow undoing the last move?",
         "gundo_accept": "Accept",
@@ -332,6 +334,7 @@ def _ui_pack(lang: str, *, agent: bool = False) -> dict:
         "gresign_sent": text["gresign_sent"],
         "gundo": text["gundo"],
         "gundo_sent": text["gundo_sent"],
+        "gundo_sending": text["gundo_sending"],
         "gundo_ask_title": text["gundo_ask_title"],
         "gundo_ask_msg": text["gundo_ask_msg"],
         "gundo_accept": text["gundo_accept"],
@@ -384,7 +387,8 @@ var gameBuf = [], snap = null, fromCell = null, gOpen = false, gDead = false, pe
 var lastResult = '';
 var undoAskOpen = false;
 var UNDO_KINDS = {xiangqi:1, chess:1, go:1, gomoku:1, doushou:1};
-var UNDO_ASK_RE = /请求悔棋|requests undo/i;
+/* Refusal text also contains 请求悔棋 ("可以请求悔棋"); only the real ask names the last move. */
+var UNDO_ASK_RE = /请求悔棋（撤销上一步）|requests undo \(revoke last move\)/i;
 var UNDO_ASK_SELF_RE = /已向 .+ 发起悔棋|Undo request sent|你已发起悔棋|You requested undo/i;
 var UNDO_DONE_RE = /同意悔棋|拒绝了?.+悔棋|取消了悔棋|accepted undo|rejected .+undo|cancelled the undo|悔棋成功/i;
 var HEADERS = [
@@ -469,7 +473,20 @@ function maybeGameNote(text) {
   if (markGameOver(t)) return;
   if (/不是对局|无需认|没有进行中|无法识别|无法走|不是你的回合|You are not|not one of the players|has not started|already ended/.test(t)) {
     gameNote(t);
+    return;
   }
+  /* Fullscreen board hides chat. Undo refusals are private, so the opponent
+     sees nothing; the requester must see why the request did not go out. */
+  if (/悔棋|undo|走子方|just moved/i.test(t)) gameNote(t);
+}
+function undoAskFromSelf(t) {
+  if (UNDO_ASK_SELF_RE.test(t)) return true;
+  if (!UNDO_ASK_RE.test(t)) return false;
+  var nick = (typeof meNick === 'string') ? meNick : '';
+  var label = (typeof meLabel === 'string') ? meLabel : '';
+  if (nick && t.indexOf(nick) === 0) return true;
+  if (label && t.indexOf(label) === 0) return true;
+  return false;
 }
 function supportsUndo(kind) {
   return !!(kind && UNDO_KINDS[kind]);
@@ -513,13 +530,12 @@ function showUndoAsk(msg) {
   try { fitBoard(); } catch (e) {}
 }
 function maybeUndoAsk(t) {
-  if (UNDO_DONE_RE.test(t) || UNDO_ASK_SELF_RE.test(t)) {
+  if (UNDO_DONE_RE.test(t) || undoAskFromSelf(t)) {
     hideUndoAsk();
-    if (UNDO_ASK_SELF_RE.test(t) || /已请求悔棋|waiting/i.test(t)) gameNote(t);
+    if (undoAskFromSelf(t) || /已请求悔棋|waiting/i.test(t)) gameNote(t);
     return;
   }
   if (!UNDO_ASK_RE.test(t)) return;
-  if (UNDO_ASK_SELF_RE.test(t)) return;
   showUndoAsk(t);
 }
 function cmdGame(rest) {
@@ -565,6 +581,9 @@ function ingestGame(chunk) {
   var next = parseGame(gameBuf);
   if (next) {
     if (lastResult && isEnded(next) && !next.result) next.result = lastResult;
+    /* Same board again (a repeated /game show) must not rebuild the page.
+       Kindle e-ink flashes on every full redraw. */
+    if (snap && sameGameSnap(snap, next)) return;
     snap = next;
     fromCell = null;
     hidePromo();
@@ -581,6 +600,20 @@ function findRecentResult(lines) {
     if (END_RE.test(t)) return t;
   }
   return '';
+}
+function sameGameSnap(a, b) {
+  if (!a || !b) return false;
+  if (a.kind !== b.kind || a.state !== b.state || a.header !== b.header) return false;
+  if (!!a.ended !== !!b.ended || String(a.result || '') !== String(b.result || '')) return false;
+  var ab = a.board, bb = b.board;
+  if (!ab && !bb) return true;
+  if (!ab || !bb || ab.rows !== bb.rows || ab.cols !== bb.cols) return false;
+  var n = ab.rows * ab.cols, i;
+  for (i = 0; i < n; i++) {
+    if (String(ab.cells[i] || '') !== String(bb.cells[i] || '')) return false;
+    if (!!(ab.last && ab.last[i]) !== !!(bb.last && bb.last[i])) return false;
+  }
+  return true;
 }
 function parseGame(lines) {
   var idx = -1, kind = '', state = '';
@@ -600,7 +633,87 @@ function parseGame(lines) {
   else if (kind === 'doushou') parseDoushou(s, block);
   else if (kind === 'niutou') parseNiutou(s, block);
   if (s.ended) s.result = findRecentResult(lines) || lastResult || '';
+  fillGameSides(s, block);
   return s;
+}
+function guestNameEq(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return String(a).split(/[\s(（]/)[0] === String(b).split(/[\s(（]/)[0];
+}
+function guestSelfName(name) {
+  return guestNameEq(name, meNick) || guestNameEq(name, meLabel);
+}
+function fillGameSides(s, block) {
+  var players = {}, re = /(红|黑|白|蓝|Red|Black|White|Blue)[：:]\s*([^\s（(]+)/g, m;
+  var sideOf = {红:'red', 黑:'black', 白:'white', 蓝:'blue', Red:'red', Black:'black', White:'white', Blue:'blue'};
+  while ((m = re.exec(s.header || ''))) {
+    var side = sideOf[m[1]];
+    if (side && !players[side] && m[2] !== 'empty' && m[2] !== '空') players[side] = m[2];
+  }
+  var num = /(?:玩家|Player )([12])[：:]\s*([^\s（(]+)/g;
+  while ((m = num.exec(s.header || ''))) {
+    if (!players['p' + m[1]]) players['p' + m[1]] = m[2];
+  }
+  for (var i = 0; i < block.length; i++) {
+    var sm = /(?:阵营|Sides)[：:]\s*P1\s*(\S+)\s+P2\s*(\S+)/.exec(block[i] || '');
+    if (!sm) continue;
+    players.p1side = /^(红|red)/i.test(sm[1]) ? 'red' : (/^(黑|black)/i.test(sm[1]) ? 'black' : '');
+    players.p2side = /^(红|red)/i.test(sm[2]) ? 'red' : (/^(黑|black)/i.test(sm[2]) ? 'black' : '');
+  }
+  s.players = players;
+  s.turnSide = '';
+  s.turnName = '';
+  for (var t = block.length - 1; t >= 0; t--) {
+    var line = String(block[t] || '').trim();
+    var tm = /轮到\s*(红方|黑方|白方)\s*([^\s（(]+)/.exec(line)
+      || /^(Red|Black|White)\s+(\S+)\s+(?:to move|行棋)/.exec(line)
+      || /^Turn:\s*(Black|White)\s+(\S+)/.exec(line);
+    if (!tm) continue;
+    s.turnSide = sideOf[tm[1]] || sideOf[String(tm[1]).replace('方', '')] || '';
+    s.turnName = tm[2] || '';
+    break;
+  }
+}
+function myBoardSide(s) {
+  var p = s.players || {};
+  if (s.kind === 'darkchess') {
+    if (guestSelfName(p.p1) && p.p1side) return p.p1side;
+    if (guestSelfName(p.p2) && p.p2side) return p.p2side;
+  }
+  var sides = ['red', 'black', 'white', 'blue'];
+  for (var i = 0; i < sides.length; i++) {
+    if (guestSelfName(p[sides[i]])) return sides[i];
+  }
+  if (s.turnName && guestSelfName(s.turnName)) return s.turnSide || '';
+  if (s.flipped && (s.kind === 'chess' || s.kind === 'xiangqi' || s.kind === 'doushou')) return 'black';
+  return '';
+}
+function pieceCamp(s, tok) {
+  if (!tok || tok === '?') return '';
+  if (s.kind === 'chess') {
+    if ('♔♕♖♗♘♙'.indexOf(tok) >= 0) return 'white';
+    if ('♚♛♜♝♞♟'.indexOf(tok) >= 0) return 'black';
+    return '';
+  }
+  if (tok.charAt(0) === 'r') return 'r';
+  if (tok.charAt(0) === 'b') return 'b';
+  return '';
+}
+function canSelectPiece(s, tok) {
+  var camp = pieceCamp(s, tok);
+  if (!camp) return false;
+  var side = myBoardSide(s);
+  if (!side) return true;
+  if (side === 'white') return camp === 'white';
+  if (side === 'red') return camp === 'r';
+  if (side === 'black') return camp === 'black' || camp === 'b';
+  if (side === 'blue') return camp === 'b';
+  return false;
+}
+function sameSidePiece(s, a, b) {
+  var left = pieceCamp(s, a), right = pieceCamp(s, b);
+  return !!left && left === right;
 }
 function allMatches(re, s) {
   var out = [], m;
@@ -910,48 +1023,52 @@ function onCell(r, c) {
   if (s.kind === 'chess') {
     if (pendingPromo) return;
     if (!fromCell) {
-      if (!tok) return;
+      if (!canSelectPiece(s, tok)) return;
       fromCell = [r, c]; renderGame(); return;
     }
     var fr = fromCell[0], fc = fromCell[1];
-    var a = chessSq(s, fr, fc), z = chessSq(s, r, c);
+    if (fr === r && fc === c) { fromCell = null; renderGame(); return; }
     var fromTok = b.cells[fr * b.cols + fc] || '';
+    if (sameSidePiece(s, fromTok, tok)) { fromCell = [r, c]; renderGame(); return; }
+    var a = chessSq(s, fr, fc), z = chessSq(s, r, c);
     fromCell = null;
-    if (a !== z) {
-      var mv = a + z;
-      var whitePawn = fromTok === '♙' || fromTok === 'P';
-      var blackPawn = fromTok === '♟' || fromTok === 'p';
-      if ((whitePawn && z.charAt(1) === '8') || (blackPawn && z.charAt(1) === '1')) {
-        renderGame();
-        showPromo(mv, whitePawn);
-        return;
-      }
-      cmdGame('move ' + mv);
+    var mv = a + z;
+    var whitePawn = fromTok === '♙' || fromTok === 'P';
+    var blackPawn = fromTok === '♟' || fromTok === 'p';
+    if ((whitePawn && z.charAt(1) === '8') || (blackPawn && z.charAt(1) === '1')) {
+      renderGame();
+      showPromo(mv, whitePawn);
+      return;
     }
+    cmdGame('move ' + mv);
     renderGame(); return;
   }
   if (s.kind === 'darkchess') {
     var d = srvRC(s, r, c);
     if (!fromCell) {
       if (tok === '?') { cmdGame('move flip ' + d[0] + ' ' + d[1]); return; }
-      if (!tok) return;
+      if (!canSelectPiece(s, tok)) return;
       fromCell = [r, c]; renderGame(); return;
     }
     var fr = fromCell[0], fc = fromCell[1];
+    if (fr === r && fc === c) { fromCell = null; renderGame(); return; }
+    if (sameSidePiece(s, b.cells[fr * b.cols + fc] || '', tok)) { fromCell = [r, c]; renderGame(); return; }
     var f = srvRC(s, fr, fc);
     fromCell = null;
-    if (!(fr === r && fc === c))
-      cmdGame('move move ' + f[0] + ' ' + f[1] + ' ' + d[0] + ' ' + d[1]);
+    cmdGame('move move ' + f[0] + ' ' + f[1] + ' ' + d[0] + ' ' + d[1]);
     renderGame(); return;
   }
   if (s.kind === 'xiangqi' || s.kind === 'doushou') {
     if (!fromCell) {
-      if (!tok || tok === '?' || tok.length < 2) return;
+      if (!canSelectPiece(s, tok)) return;
+      fromCell = [r, c]; renderGame(); return;
+    }
+    if (fromCell[0] === r && fromCell[1] === c) { fromCell = null; renderGame(); return; }
+    if (sameSidePiece(s, b.cells[fromCell[0] * b.cols + fromCell[1]] || '', tok)) {
       fromCell = [r, c]; renderGame(); return;
     }
     var a2 = srvRC(s, fromCell[0], fromCell[1]), z2 = srvRC(s, r, c);
     fromCell = null;
-    if (a2[0] === z2[0] && a2[1] === z2[1]) { renderGame(); return; }
     if (s.kind === 'xiangqi') cmdGame('move coord ' + a2[0] + ' ' + a2[1] + ' ' + z2[0] + ' ' + z2[1]);
     else cmdGame('move ' + a2[0] + ' ' + a2[1] + ' ' + z2[0] + ' ' + z2[1]);
     renderGame();
@@ -1039,7 +1156,14 @@ function setGameOpen(on) {
     else game.className = '';
   }
   if (t) t.textContent = gOpen ? (L.gclose || L.game) : L.game;
+  /* Fullscreen board covers the chat chrome. Leaving that chrome live makes
+     Kindle repaint the whole e-ink panel even when nobody has moved. */
+  try { document.body.className = gOpen ? 'gplay' : ''; } catch (e) {}
   if (gOpen) setTimeout(fitBoard, 0);
+  else {
+    try { if (typeof flushHeldLog === 'function') flushHeldLog(); } catch (e) {}
+    try { if (typeof tick === 'function') tick(); } catch (e) {}
+  }
 }
 function chromeH() {
   var n = 0, ids = ['ghead', 'gacts', 'gnew', 'gpromo', 'gundo', 'ghint'];
@@ -1413,7 +1537,7 @@ function renderGame() {
   if (snap && !isEnded(snap) && supportsUndo(snap.kind)) {
     acts.appendChild(btn(L.gundo || 'Undo', function () {
       cmdGame('undo');
-      gameNote(L.gundo_sent || L.gundo || '');
+      gameNote(L.gundo_sending || L.gundo || '');
     }));
   }
   /* Match mobile: go + reversi expose pass (停一手). */
@@ -1564,6 +1688,7 @@ html,body {{ margin:0; height:100%; height:100vh; height:100dvh; overflow:hidden
 #langs button {{ padding:.25rem .45rem; font-size:12px; }}
 #langs button.on {{ background:#111; color:#fff; }}
 #left {{ font-variant-numeric:tabular-nums; font-weight:bold; color:#c00; white-space:nowrap; font-size:13px; flex-shrink:0; }}
+body.gplay #bar {{ display:none; }}
 #gate, #chat {{ flex:1; display:flex; flex-direction:column; min-height:0; }}
 #chat {{ display:none; }}
 #log {{ flex:1; overflow:auto; padding:.7rem .8rem; display:flex; flex-direction:column; gap:.45rem; }}
@@ -1783,11 +1908,22 @@ function fmt(s) {{
   if (boot.lang === 'zh') return m + '分' + ss + '秒';
   return m + 'm ' + ss + 's';
 }}
+var lastLeftText = '';
+var heldLog = [];
+function boardCoversChat() {{
+  return typeof gOpen !== 'undefined' && gOpen;
+}}
 function tick() {{
   if (!exp) return;
   var left = Math.max(0, Math.floor(exp - Date.now()/1000));
-  document.getElementById('left').textContent = L.left + ' ' + fmt(left);
-  if (left <= 0) over(L.expired);
+  if (left <= 0) {{ over(L.expired); return; }}
+  /* Fullscreen board hides the countdown. Rewriting it still flashes Kindle. */
+  if (boardCoversChat()) return;
+  var text = L.left + ' ' + fmt(left);
+  if (text === lastLeftText) return;
+  lastLeftText = text;
+  var el = document.getElementById('left');
+  if (el) el.textContent = text;
 }}
 function over(msg) {{
   if (ended) return;
@@ -1804,8 +1940,26 @@ function over(msg) {{
   try {{ if (ws) {{ ws.onclose = null; ws.close(); }} }} catch (e) {{}}
 }}
 function scrollLog() {{
+  if (boardCoversChat()) return;
   var log = document.getElementById('log');
   log.scrollTop = log.scrollHeight;
+}}
+var flushingLog = false;
+function flushHeldLog() {{
+  if (boardCoversChat() || !heldLog.length) return;
+  var items = heldLog;
+  heldLog = [];
+  flushingLog = true;
+  try {{
+    for (var i = 0; i < items.length; i++) {{
+      var it = items[i];
+      if (it.k === 'sys') addSys(it.t);
+      else addBubble(it.who, it.t, it.md);
+    }}
+  }} finally {{
+    flushingLog = false;
+  }}
+  scrollLog();
 }}
 function isMe(name) {{
   return !!name && (name === meLabel || name === meNick);
@@ -1818,12 +1972,17 @@ function flushSys() {{
 }}
 function addSys(text) {{
   if (!text) return;
-  var d = document.createElement('div');
-  d.className = 'sys';
-  d.textContent = text;
-  document.getElementById('log').appendChild(d);
-  scrollLog();
-  try {{ if (typeof maybeGameNote === 'function') maybeGameNote(text); }} catch (e) {{}}
+  if (boardCoversChat()) heldLog.push({{k: 'sys', t: text}});
+  else {{
+    var d = document.createElement('div');
+    d.className = 'sys';
+    d.textContent = text;
+    document.getElementById('log').appendChild(d);
+    scrollLog();
+  }}
+  if (!flushingLog) {{
+    try {{ if (typeof maybeGameNote === 'function') maybeGameNote(text); }} catch (e) {{}}
+  }}
 }}
 function escHtml(s) {{
   return String(s || '')
@@ -1896,6 +2055,10 @@ function hideThinking() {{
 function addBubble(who, text, asMd) {{
   flushSys();
   hideThinking();
+  if (boardCoversChat()) {{
+    heldLog.push({{k: 'chat', who: who, t: text, md: !!asMd}});
+    return;
+  }}
   var wrap = document.createElement('div');
   wrap.className = 'bubble ' + (isMe(who) ? 'me' : 'them');
   if (!isMe(who) && who) {{
@@ -2436,7 +2599,7 @@ document.addEventListener('paste', function (e) {{
     form.requestSubmit ? form.requestSubmit() : form.onsubmit(e);
   }});
 }})();
-setInterval(tick, 250);
+setInterval(tick, 1000);
 (function () {{
   var s = loadSession();
   if (!s) return;

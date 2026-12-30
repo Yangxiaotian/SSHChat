@@ -76,14 +76,34 @@ export default function ChessPanel({ disabled, nickname, boardText, sendMove }: 
   const myTurn = !!turnName && turnName === nickname;
   const canPlay = !disabled && (!turnName || myTurn);
 
+  const pieceAt = (sq: string) => cells.find((cell) => cell.square === sq)?.piece || '';
+  const chessCamp = (piece: string) => {
+    if (!piece) return '';
+    return '♔♕♖♗♘♙'.includes(piece) ? 'white' : ('♚♛♜♝♞♟'.includes(piece) ? 'black' : '');
+  };
+  const mySide = useMemo(() => {
+    const white = boardText.match(/白[：:]\s*([^\s（(]+)/) || boardText.match(/White[：:]\s*([^\s（(]+)/);
+    const black = boardText.match(/黑[：:]\s*([^\s（(]+)/) || boardText.match(/Black[：:]\s*([^\s（(]+)/);
+    if (white && white[1] === nickname) return 'white';
+    if (black && black[1] === nickname) return 'black';
+    return '';
+  }, [boardText, nickname]);
+
   const onCellClick = async (sq: string) => {
     if (!canPlay) return;
+    const piece = pieceAt(sq);
     if (!from) {
+      const camp = chessCamp(piece);
+      if (!camp || (mySide && camp !== mySide)) return;
       setFrom(sq);
       return;
     }
     if (from === sq) {
       setFrom(null);
+      return;
+    }
+    if (chessCamp(piece) && chessCamp(piece) === chessCamp(pieceAt(from))) {
+      setFrom(sq);
       return;
     }
     await sendMove(`${from}${sq}`);

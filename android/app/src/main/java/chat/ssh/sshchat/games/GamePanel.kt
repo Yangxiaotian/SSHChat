@@ -447,21 +447,31 @@ class GamePanel @JvmOverloads constructor(
         val ranks = b.rowLabels.ifEmpty { (8 downTo 1).toList() }
         if (r !in ranks.indices || c !in files.indices) return
         val sq = "${files[c]}${ranks[r]}"
+        val tok = b.at(r, c)
         val from = fromCell
         if (from == null) {
-            if (b.at(r, c).isEmpty()) return
+            if (!canSelectPiece(s, tok)) return
             fromCell = r to c
             boardView.selected = r to c
         } else {
             val fr = from.first
             val fc = from.second
+            if (fr == r && fc == c) {
+                fromCell = null
+                boardView.selected = null
+                return
+            }
+            if (sameSidePiece(s, b.at(fr, fc), tok)) {
+                fromCell = r to c
+                boardView.selected = r to c
+                return
+            }
             val fromSq = "${files[fc]}${ranks[fr]}"
             val piece = b.at(fr, fc)
             val fromRank = ranks[fr]
             val toRank = ranks[r]
             fromCell = null
             boardView.selected = null
-            if (fromSq == sq) return
             val isWhitePromo = piece == "♙" && fromRank == 7 && toRank == 8 && kotlin.math.abs(fc - c) <= 1
             val isBlackPromo = piece == "♟" && fromRank == 2 && toRank == 1 && kotlin.math.abs(fc - c) <= 1
             if (isWhitePromo || isBlackPromo) {
@@ -508,17 +518,26 @@ class GamePanel @JvmOverloads constructor(
                     sendMove("flip ${srv.first} ${srv.second}")
                     return
                 }
-                if (tok.isEmpty()) return
+                if (!canSelectPiece(s, tok)) return
                 fromCell = r to c
                 boardView.selected = r to c
                 return
             }
             val fr = fromCell!!.first
             val fc = fromCell!!.second
+            if (fr == r && fc == c) {
+                fromCell = null
+                boardView.selected = null
+                return
+            }
+            if (sameSidePiece(s, b.at(fr, fc), tok)) {
+                fromCell = r to c
+                boardView.selected = r to c
+                return
+            }
             val fromSrv = displayToServer(s, fr, fc)
             fromCell = null
             boardView.selected = null
-            if (fr == r && fc == c) return
             sendMove("move ${fromSrv.first} ${fromSrv.second} ${srv.first} ${srv.second}")
             return
         }
@@ -529,22 +548,81 @@ class GamePanel @JvmOverloads constructor(
             return
         }
         if (fromCell == null) {
-            if (b.at(r, c).isEmpty() || b.at(r, c) == "?") return
+            if (!canSelectPiece(s, b.at(r, c))) return
             fromCell = r to c
             boardView.selected = r to c
         } else {
             val fr = fromCell!!.first
             val fc = fromCell!!.second
+            if (fr == r && fc == c) {
+                fromCell = null
+                boardView.selected = null
+                return
+            }
+            if (sameSidePiece(s, b.at(fr, fc), b.at(r, c))) {
+                fromCell = r to c
+                boardView.selected = r to c
+                return
+            }
             val fromSrv = displayToServer(s, fr, fc)
             fromCell = null
             boardView.selected = null
-            if (fr == r && fc == c) return
             when (s.kind) {
                 GameKind.XIANGQI -> sendMove("coord ${fromSrv.first} ${fromSrv.second} ${srv.first} ${srv.second}")
                 GameKind.JUNQI -> sendMove("move ${fromSrv.first} ${fromSrv.second} ${srv.first} ${srv.second}")
                 else -> sendMove("${fromSrv.first} ${fromSrv.second} ${srv.first} ${srv.second}")
             }
         }
+    }
+
+    private fun samePlayer(a: String, b: String): Boolean {
+        if (a.isEmpty() || b.isEmpty()) return false
+        if (a == b) return true
+        return a.split(' ', '(', '（').first() == b.split(' ', '(', '（').first()
+    }
+
+    private fun mySide(s: GameSnapshot): String? {
+        if (myName.isEmpty()) return null
+        if (s.kind == GameKind.DARKCHESS) {
+            if (samePlayer(s.players["p1"].orEmpty(), myName)) s.players["p1side"]?.takeIf { it.isNotEmpty() }?.let { return it }
+            if (samePlayer(s.players["p2"].orEmpty(), myName)) s.players["p2side"]?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        for (side in listOf("red", "black", "white", "blue")) {
+            if (samePlayer(s.players[side].orEmpty(), myName)) return side
+        }
+        if (s.turnName != null && samePlayer(s.turnName, myName)) return s.turnSide
+        if (s.flipped && s.kind in setOf(GameKind.CHESS, GameKind.XIANGQI, GameKind.DOUSHOU)) return "black"
+        return null
+    }
+
+    private fun pieceCamp(s: GameSnapshot, tok: String): String? {
+        if (tok.isEmpty() || tok == "?") return null
+        if (s.kind == GameKind.CHESS) {
+            if (tok in "♔♕♖♗♘♙") return "white"
+            if (tok in "♚♛♜♝♞♟") return "black"
+            return null
+        }
+        if (tok.startsWith("r")) return "r"
+        if (tok.startsWith("b")) return "b"
+        return null
+    }
+
+    private fun canSelectPiece(s: GameSnapshot, tok: String): Boolean {
+        val camp = pieceCamp(s, tok) ?: return false
+        val side = mySide(s) ?: return true
+        return when (side) {
+            "white" -> camp == "white"
+            "red" -> camp == "r"
+            "black" -> camp == "black" || camp == "b"
+            "blue" -> camp == "b"
+            else -> false
+        }
+    }
+
+    private fun sameSidePiece(s: GameSnapshot, a: String, b: String): Boolean {
+        val left = pieceCamp(s, a) ?: return false
+        val right = pieceCamp(s, b) ?: return false
+        return left == right
     }
 
     private fun tapBattleship(s: GameSnapshot, r: Int, c: Int, primary: Boolean) {

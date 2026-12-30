@@ -1387,6 +1387,15 @@ export default function XiangqiPanel({ assistantVisible, disabled, nickname, boa
                     setFrom(null);
                     return;
                   }
+                  if (piece && mySide && piece.isRed === (mySide === RED)) {
+                    setFrom({
+                      row: piece.actualRow,
+                      col: piece.actualCol,
+                      displayRow: row,
+                      displayCol: col,
+                    });
+                    return;
+                  }
 
                   onMove(from.row, from.col, actual.row, actual.col);
                   setFrom(null);
