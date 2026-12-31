@@ -8,12 +8,14 @@ from typing import Callable
 
 from .models import Board, GameKind
 
-Style = str  # "stones" | "xiangqi" | "chess" | "doushou" | "darkchess"
+Style = str  # "stones" | "reversi" | "xiangqi" | "chess" | "doushou" | "darkchess"
 
 
 def style_for_kind(kind: GameKind) -> Style:
-    if kind in (GameKind.GO, GameKind.GOMOKU, GameKind.REVERSI):
+    if kind in (GameKind.GO, GameKind.GOMOKU):
         return "stones"
+    if kind == GameKind.REVERSI:
+        return "reversi"
     if kind == GameKind.XIANGQI:
         return "xiangqi"
     if kind == GameKind.CHESS:
@@ -81,6 +83,8 @@ class BoardCanvas(tk.Frame):
             self._draw_xiangqi(b)
         elif self.style == "stones":
             self._draw_stones(b)
+        elif self.style == "reversi":
+            self._draw_stones(b, squares=True)
         elif self.style == "chess":
             self._draw_chess(b)
         elif self.style == "darkchess":
@@ -233,31 +237,39 @@ class BoardCanvas(tk.Frame):
         for x0, y0, x1, y1 in segs:
             self.canvas.create_line(x0, y0, x1, y1, fill=col)
 
-    def _draw_stones(self, b: Board) -> None:
+    def _draw_stones(self, b: Board, squares: bool = False) -> None:
         cell = self._cell
         ox, oy = self._ox, self._oy
         self.canvas.create_rectangle(
             ox, oy, ox + b.cols * cell, oy + b.rows * cell, fill="#C4A574", outline=""
         )
-        for r in range(b.rows):
-            y = oy + (r + 0.5) * cell
-            self.canvas.create_line(
-                ox + 0.5 * cell, y, ox + (b.cols - 0.5) * cell, y, fill="#5D4037"
-            )
-        for c in range(b.cols):
-            x = ox + (c + 0.5) * cell
-            self.canvas.create_line(
-                x, oy + 0.5 * cell, x, oy + (b.rows - 0.5) * cell, fill="#5D4037"
-            )
-        stars = {19: (3, 9, 15), 15: (3, 7, 11), 9: (2, 4, 6)}.get(b.rows, ())
-        for r in stars:
-            for c in stars:
-                cx = ox + (c + 0.5) * cell
-                cy = oy + (r + 0.5) * cell
-                rad = cell * 0.08
-                self.canvas.create_oval(
-                    cx - rad, cy - rad, cx + rad, cy + rad, fill="#3E2723", outline=""
+        if squares:
+            for r in range(b.rows + 1):
+                y = oy + r * cell
+                self.canvas.create_line(ox, y, ox + b.cols * cell, y, fill="#5D4037")
+            for c in range(b.cols + 1):
+                x = ox + c * cell
+                self.canvas.create_line(x, oy, x, oy + b.rows * cell, fill="#5D4037")
+        else:
+            for r in range(b.rows):
+                y = oy + (r + 0.5) * cell
+                self.canvas.create_line(
+                    ox + 0.5 * cell, y, ox + (b.cols - 0.5) * cell, y, fill="#5D4037"
                 )
+            for c in range(b.cols):
+                x = ox + (c + 0.5) * cell
+                self.canvas.create_line(
+                    x, oy + 0.5 * cell, x, oy + (b.rows - 0.5) * cell, fill="#5D4037"
+                )
+            stars = {19: (3, 9, 15), 15: (3, 7, 11), 9: (2, 4, 6)}.get(b.rows, ())
+            for r in stars:
+                for c in stars:
+                    cx = ox + (c + 0.5) * cell
+                    cy = oy + (r + 0.5) * cell
+                    rad = cell * 0.08
+                    self.canvas.create_oval(
+                        cx - rad, cy - rad, cx + rad, cy + rad, fill="#3E2723", outline=""
+                    )
         stone_r = cell * 0.42
         for r in range(b.rows):
             for c in range(b.cols):

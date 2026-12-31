@@ -1208,7 +1208,7 @@ function stoneStars(n) {
   if (n === 9) return [2, 4, 6];
   return [];
 }
-function drawStonesCanvas(canvas, b, cell) {
+function drawStonesCanvas(canvas, b, cell, squares) {
   var ctx = canvas.getContext('2d');
   if (!ctx) return;
   var w = b.cols * cell, h = b.rows * cell;
@@ -1221,26 +1221,42 @@ function drawStonesCanvas(canvas, b, cell) {
   ctx.strokeStyle = '#5d4037';
   ctx.lineWidth = 1;
   var r, c;
-  for (r = 0; r < b.rows; r++) {
-    var y = (r + 0.5) * cell;
-    ctx.beginPath();
-    ctx.moveTo(0.5 * cell, y);
-    ctx.lineTo((b.cols - 0.5) * cell, y);
-    ctx.stroke();
-  }
-  for (c = 0; c < b.cols; c++) {
-    var x = (c + 0.5) * cell;
-    ctx.beginPath();
-    ctx.moveTo(x, 0.5 * cell);
-    ctx.lineTo(x, (b.rows - 0.5) * cell);
-    ctx.stroke();
-  }
-  var stars = stoneStars(b.rows);
-  ctx.fillStyle = '#3e2723';
-  for (r = 0; r < stars.length; r++) for (c = 0; c < stars.length; c++) {
-    ctx.beginPath();
-    ctx.arc((stars[c] + 0.5) * cell, (stars[r] + 0.5) * cell, cell * 0.08, 0, Math.PI * 2);
-    ctx.fill();
+  if (squares) {
+    /* Reversi: discs sit in squares, lines on cell edges. */
+    for (r = 0; r <= b.rows; r++) {
+      ctx.beginPath();
+      ctx.moveTo(0, r * cell);
+      ctx.lineTo(w, r * cell);
+      ctx.stroke();
+    }
+    for (c = 0; c <= b.cols; c++) {
+      ctx.beginPath();
+      ctx.moveTo(c * cell, 0);
+      ctx.lineTo(c * cell, h);
+      ctx.stroke();
+    }
+  } else {
+    for (r = 0; r < b.rows; r++) {
+      var y = (r + 0.5) * cell;
+      ctx.beginPath();
+      ctx.moveTo(0.5 * cell, y);
+      ctx.lineTo((b.cols - 0.5) * cell, y);
+      ctx.stroke();
+    }
+    for (c = 0; c < b.cols; c++) {
+      var x = (c + 0.5) * cell;
+      ctx.beginPath();
+      ctx.moveTo(x, 0.5 * cell);
+      ctx.lineTo(x, (b.rows - 0.5) * cell);
+      ctx.stroke();
+    }
+    var stars = stoneStars(b.rows);
+    ctx.fillStyle = '#3e2723';
+    for (r = 0; r < stars.length; r++) for (c = 0; c < stars.length; c++) {
+      ctx.beginPath();
+      ctx.arc((stars[c] + 0.5) * cell, (stars[r] + 0.5) * cell, cell * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   for (r = 0; r < b.rows; r++) for (c = 0; c < b.cols; c++) {
     var tok = b.cells[r * b.cols + c] || '';
@@ -1293,7 +1309,7 @@ function renderStonesBoard(boardEl, b, ended) {
   canvas.style.margin = '0 auto';
   canvas.style.touchAction = 'manipulation';
   var cell = boardCellSize(b);
-  drawStonesCanvas(canvas, b, cell);
+  drawStonesCanvas(canvas, b, cell, snap && snap.kind === 'reversi');
   boardEl.style.width = (cell * b.cols) + 'px';
   boardEl.style.height = (cell * b.rows) + 'px';
   boardEl.style.maxHeight = 'none';
@@ -1497,7 +1513,7 @@ function fitBoard() {
   boardEl.style.height = bh + 'px';
   if (boardEl.className === 'stones') {
     var canvas = document.getElementById('gstone');
-    if (canvas) drawStonesCanvas(canvas, b, cell);
+    if (canvas) drawStonesCanvas(canvas, b, cell, snap && snap.kind === 'reversi');
     return;
   }
   var tds = boardEl.getElementsByTagName('td');
@@ -1579,7 +1595,7 @@ function renderGame() {
     if (keepPromo) showPromo(keepPromo.mv, keepPromo.white);
     return;
   }
-  /* Match mobile: go/gomoku/reversi on intersections; xiangqi river/palace board. */
+  /* Match mobile: go/gomoku on intersections; reversi discs in squares; xiangqi river/palace board. */
   if (isStoneKind(snap.kind)) {
     renderStonesBoard(boardEl, b, ended);
   } else if (snap.kind === 'xiangqi') {

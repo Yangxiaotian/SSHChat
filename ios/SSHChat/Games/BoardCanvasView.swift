@@ -10,6 +10,8 @@ struct BoardCanvasView: View {
     var selected: (Int, Int)? = nil
     var highlights: Set<String> = []
     var expanded: Bool = false
+    /// Reversi discs sit in squares; go/gomoku stay on intersections.
+    var squares: Bool = false
     var onTap: ((Int, Int) -> Void)?
 
     var body: some View {
@@ -226,19 +228,37 @@ struct BoardCanvasView: View {
     private func drawStones(_ ctx: GraphicsContext, _ b: Board, _ ox: CGFloat, _ oy: CGFloat, _ cell: CGFloat) {
         let bg = CGRect(x: ox, y: oy, width: CGFloat(b.cols) * cell, height: CGFloat(b.rows) * cell)
         ctx.fill(Path(bg), with: .color(Color(red: 0.77, green: 0.65, blue: 0.45)))
-        for r in 0..<b.rows {
-            var p = Path()
-            let y = oy + (CGFloat(r) + 0.5) * cell
-            p.move(to: CGPoint(x: ox + 0.5 * cell, y: y))
-            p.addLine(to: CGPoint(x: ox + (CGFloat(b.cols) - 0.5) * cell, y: y))
-            ctx.stroke(p, with: .color(Color(red: 0.36, green: 0.25, blue: 0.22)), lineWidth: 1)
-        }
-        for c in 0..<b.cols {
-            var p = Path()
-            let x = ox + (CGFloat(c) + 0.5) * cell
-            p.move(to: CGPoint(x: x, y: oy + 0.5 * cell))
-            p.addLine(to: CGPoint(x: x, y: oy + (CGFloat(b.rows) - 0.5) * cell))
-            ctx.stroke(p, with: .color(Color(red: 0.36, green: 0.25, blue: 0.22)), lineWidth: 1)
+        let line = Color(red: 0.36, green: 0.25, blue: 0.22)
+        if squares {
+            for r in 0...b.rows {
+                var p = Path()
+                let y = oy + CGFloat(r) * cell
+                p.move(to: CGPoint(x: ox, y: y))
+                p.addLine(to: CGPoint(x: ox + CGFloat(b.cols) * cell, y: y))
+                ctx.stroke(p, with: .color(line), lineWidth: 1)
+            }
+            for c in 0...b.cols {
+                var p = Path()
+                let x = ox + CGFloat(c) * cell
+                p.move(to: CGPoint(x: x, y: oy))
+                p.addLine(to: CGPoint(x: x, y: oy + CGFloat(b.rows) * cell))
+                ctx.stroke(p, with: .color(line), lineWidth: 1)
+            }
+        } else {
+            for r in 0..<b.rows {
+                var p = Path()
+                let y = oy + (CGFloat(r) + 0.5) * cell
+                p.move(to: CGPoint(x: ox + 0.5 * cell, y: y))
+                p.addLine(to: CGPoint(x: ox + (CGFloat(b.cols) - 0.5) * cell, y: y))
+                ctx.stroke(p, with: .color(line), lineWidth: 1)
+            }
+            for c in 0..<b.cols {
+                var p = Path()
+                let x = ox + (CGFloat(c) + 0.5) * cell
+                p.move(to: CGPoint(x: x, y: oy + 0.5 * cell))
+                p.addLine(to: CGPoint(x: x, y: oy + (CGFloat(b.rows) - 0.5) * cell))
+                ctx.stroke(p, with: .color(line), lineWidth: 1)
+            }
         }
         for r in 0..<b.rows {
             for c in 0..<b.cols {

@@ -30,8 +30,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.q267267275.SSHChat
         PRODUCT_NAME: SSHChat
-        MARKETING_VERSION: "0.3.81"
-        CURRENT_PROJECT_VERSION: "94"
+        MARKETING_VERSION: "0.3.82"
+        CURRENT_PROJECT_VERSION: "95"
         INFOPLIST_KEY_CFBundleDisplayName: SSHChat
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
@@ -59,8 +59,8 @@ targets:
       path: SSHChat/Info.plist
       properties:
         CFBundleDisplayName: SSHChat
-        CFBundleShortVersionString: "0.3.81"
-        CFBundleVersion: "94"
+        CFBundleShortVersionString: "0.3.82"
+        CFBundleVersion: "95"
         UILaunchScreen: {}
         UIRequiredDeviceCapabilities: [armv7]
         UISupportedInterfaceOrientations:
@@ -143,8 +143,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.ssh.SSHChat
         PRODUCT_NAME: SSHChat
-        MARKETING_VERSION: "0.3.81"
-        CURRENT_PROJECT_VERSION: "94"
+        MARKETING_VERSION: "0.3.82"
+        CURRENT_PROJECT_VERSION: "95"
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         INFOPLIST_FILE: ../macos/Info.plist
         CODE_SIGN_ENTITLEMENTS: ../macos/SSHChatMac.entitlements

@@ -19,7 +19,7 @@ import kotlin.math.min
  * 通用棋盘绘制：方格 / 交点落子。
  * 单元格 token 约定：
  * - 象棋/暗棋/斗兽："r帅" / "b将" / "?" / ""
- * - 围棋/五子/黑白："B" / "W" / ""
+ * - 围棋/五子/黑白："B" / "W" / ""（黑白棋画在格子里，围棋/五子画在交点）
  * - 国际象棋：Unicode 棋子 / ""
  * - 军棋："rC" / "bF" / "?" / ""
  * - 海战："S" / "X" / "o" / "?" / "."
@@ -50,6 +50,13 @@ class BoardView @JvmOverloads constructor(
         }
 
     var highlights: Set<Pair<Int, Int>> = emptySet()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** Reversi discs sit in squares; go/gomoku stay on intersections. */
+    var squares: Boolean = false
         set(value) {
             field = value
             invalidate()
@@ -322,25 +329,36 @@ class BoardView @JvmOverloads constructor(
     private fun drawStones(canvas: Canvas, b: Board) {
         fillPaint.color = woodDark
         canvas.drawRect(ox, oy, ox + b.cols * cell, oy + b.rows * cell, fillPaint)
-        // 交点网格
-        for (r in 0 until b.rows) {
-            val y = oy + (r + 0.5f) * cell
-            canvas.drawLine(ox + 0.5f * cell, y, ox + (b.cols - 0.5f) * cell, y, linePaint)
-        }
-        for (c in 0 until b.cols) {
-            val x = ox + (c + 0.5f) * cell
-            canvas.drawLine(x, oy + 0.5f * cell, x, oy + (b.rows - 0.5f) * cell, linePaint)
-        }
-        // 星位（19/15/9/8）
-        val stars = when (b.rows) {
-            19 -> listOf(3, 9, 15)
-            15 -> listOf(3, 7, 11)
-            9 -> listOf(2, 4, 6)
-            else -> emptyList()
-        }
-        fillPaint.color = Color.parseColor("#3E2723")
-        for (r in stars) for (c in stars) {
-            canvas.drawCircle(ox + (c + 0.5f) * cell, oy + (r + 0.5f) * cell, cell * 0.08f, fillPaint)
+        if (squares) {
+            for (r in 0..b.rows) {
+                val y = oy + r * cell
+                canvas.drawLine(ox, y, ox + b.cols * cell, y, linePaint)
+            }
+            for (c in 0..b.cols) {
+                val x = ox + c * cell
+                canvas.drawLine(x, oy, x, oy + b.rows * cell, linePaint)
+            }
+        } else {
+            // 交点网格
+            for (r in 0 until b.rows) {
+                val y = oy + (r + 0.5f) * cell
+                canvas.drawLine(ox + 0.5f * cell, y, ox + (b.cols - 0.5f) * cell, y, linePaint)
+            }
+            for (c in 0 until b.cols) {
+                val x = ox + (c + 0.5f) * cell
+                canvas.drawLine(x, oy + 0.5f * cell, x, oy + (b.rows - 0.5f) * cell, linePaint)
+            }
+            // 星位（19/15/9）
+            val stars = when (b.rows) {
+                19 -> listOf(3, 9, 15)
+                15 -> listOf(3, 7, 11)
+                9 -> listOf(2, 4, 6)
+                else -> emptyList()
+            }
+            fillPaint.color = Color.parseColor("#3E2723")
+            for (r in stars) for (c in stars) {
+                canvas.drawCircle(ox + (c + 0.5f) * cell, oy + (r + 0.5f) * cell, cell * 0.08f, fillPaint)
+            }
         }
         val stoneR = cell * 0.42f
         for (r in 0 until b.rows) {

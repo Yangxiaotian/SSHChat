@@ -364,6 +364,7 @@ class GamePanel @JvmOverloads constructor(
         handRow.removeAllViews()
         actions.removeAllViews()
         boardView.visibility = VISIBLE
+        boardView.squares = s.kind == GameKind.REVERSI
         boardView.style = when (s.kind) {
             GameKind.XIANGQI -> BoardView.Style.XIANGQI
             GameKind.CHESS -> BoardView.Style.CHESS

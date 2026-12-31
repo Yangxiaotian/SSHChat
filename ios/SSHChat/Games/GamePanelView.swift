@@ -651,6 +651,7 @@ struct GamePanelView: View {
                 selected: model.selected,
                 highlights: model.highlights,
                 expanded: big,
+                squares: s.kind == .reversi,
                 onTap: { r, c in model.onBoardTap(r: r, c: c, primary: true) }
             )
             .frame(maxWidth: .infinity, maxHeight: big ? .infinity : 280)
