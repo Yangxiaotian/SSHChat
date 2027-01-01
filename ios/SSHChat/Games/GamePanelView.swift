@@ -17,6 +17,7 @@ final class GameBoardModel: ObservableObject {
     @Published var toast: String?
     @Published var undoAskMessage: String?
     @Published var undoAskPresented = false
+    @Published var resultText = ""
 
     struct PendingChessPromotion {
         let fromSq: String
@@ -78,6 +79,7 @@ final class GameBoardModel: ObservableObject {
         undoAskShowing = false
         undoAskPresented = false
         undoAskMessage = nil
+        resultText = ""
         pendingPromotion = nil
         optimisticBase = nil
         optimisticSawBoard = false
@@ -93,6 +95,10 @@ final class GameBoardModel: ObservableObject {
             return
         }
         maybeUndoAsk(t)
+        if Self.isResultLine(t) { resultText = t }
+        if let head = GameParser.detectHeader(t), !head.1.lowercased().contains("ended"), !head.1.contains("结束") {
+            resultText = ""
+        }
         if buffer.count >= 240 {
             buffer.removeFirst(min(40, buffer.count))
         }
@@ -113,6 +119,10 @@ final class GameBoardModel: ObservableObject {
             optimisticSawBoard = false
         }
         snapshot = parsed
+        if parsed.isEnded, resultText.isEmpty,
+           let hit = (parsed.messages + parsed.info + parsed.hints).first(where: { Self.isResultLine($0) }) {
+            resultText = hit
+        }
         if visible {
             refreshSelection()
             updateStatus(parsed)
@@ -186,7 +196,10 @@ final class GameBoardModel: ObservableObject {
     private func buildStatus(_ s: GameSnapshot) -> String {
         if s.isEnded {
             var parts: [String] = [L("game.ended_title", ["name": s.kind.title])]
-            if let result = s.messages.first ?? s.info.first ?? s.hints.first, !result.isEmpty {
+            let result = resultText.isEmpty
+                ? (s.messages.first ?? s.info.first ?? s.hints.first ?? "")
+                : resultText
+            if !result.isEmpty {
                 parts.append(result)
             }
             parts.append(L("game.new_below"))
@@ -236,6 +249,10 @@ final class GameBoardModel: ObservableObject {
         guard let s = snapshot else { return }
         if s.isEnded {
             toast = L("game.ended_toast")
+            return
+        }
+        if !myTurn(s) {
+            toast = L("game.not_your_turn")
             return
         }
         switch s.kind {
@@ -359,6 +376,18 @@ final class GameBoardModel: ObservableObject {
         }
     }
 
+    static func isResultLine(_ line: String) -> Bool {
+        line.range(
+            of: #"对局结束|获胜|认负|认输|和棋|wins?\b|resign|game over|\bdraw\b|离开 —"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
+    }
+
+    private func myTurn(_ s: GameSnapshot) -> Bool {
+        guard s.isPlaying, let turn = s.turnName, !turn.isEmpty, !myName.isEmpty else { return true }
+        return samePlayer(turn, myName)
+    }
+
     private func samePlayer(_ a: String, _ b: String) -> Bool {
         if a.isEmpty || b.isEmpty { return false }
         if a == b { return true }
@@ -455,6 +484,10 @@ final class GameBoardModel: ObservableObject {
     // MARK: - actions
 
     func sendMove(_ payload: String) {
+        if let s = snapshot, !myTurn(s) {
+            toast = L("game.not_your_turn")
+            return
+        }
         #if os(macOS)
         if optimisticBase != nil { return }
         if let snap = snapshot, let next = BoardMove.apply(snap, payload: payload, myName: myName) {
@@ -567,6 +600,15 @@ struct GamePanelView: View {
                 .font(.caption2)
                 .foregroundColor(.secondary)
                 .lineLimit(2)
+            if model.snapshot?.isEnded == true {
+                Text(model.resultText.isEmpty ? L("game.ended") : model.resultText)
+                    .font(.headline)
+                    .foregroundColor(Color(red: 0.45, green: 0.16, blue: 0.05))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Color(red: 1, green: 0.95, blue: 0.80))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
             if let s = model.snapshot {
                 content(s)
             } else {
@@ -614,12 +656,6 @@ struct GamePanelView: View {
             Button("\(isWhite ? "♘" : "♞") \(L("game.promote_knight"))") { model.choosePromotion("n") }
             Button(L("common.cancel"), role: .cancel) { model.pendingPromotion = nil }
         }
-        .alert(L("game.undo_ask_title"), isPresented: $model.undoAskPresented) {
-            Button(L("game.undo_accept")) { model.respondUndo(accept: true) }
-            Button(L("game.undo_reject"), role: .destructive) { model.respondUndo(accept: false) }
-        } message: {
-            Text(model.undoAskMessage ?? L("game.undo_ask_msg"))
-        }
     }
 
     @ViewBuilder
@@ -645,6 +681,9 @@ struct GamePanelView: View {
     private func boardGame(_ s: GameSnapshot) -> some View {
         let big = fullscreen || fillHeight
         return VStack(alignment: .leading, spacing: 6) {
+            if model.undoAskPresented {
+                undoAskBar
+            }
             BoardCanvasView(
                 board: s.board,
                 style: model.boardStyle(for: s.kind),
@@ -689,6 +728,24 @@ struct GamePanelView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: big ? .infinity : nil, alignment: .top)
+    }
+
+    private var undoAskBar: some View {
+        HStack(spacing: 8) {
+            Text(model.undoAskMessage ?? L("game.undo_ask_msg"))
+                .font(.caption)
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            Button(L("game.undo_accept")) { model.respondUndo(accept: true) }
+                .font(.caption.weight(.semibold))
+            Button(L("game.undo_reject")) { model.respondUndo(accept: false) }
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.red)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Color(red: 1, green: 0.973, blue: 0.882))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     // MARK: poker

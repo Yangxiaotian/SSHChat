@@ -1548,18 +1548,40 @@ def _viewer_name_for_conn(conn) -> str | None:
     return name or None
 
 
+_GAME_RESULT_RE = re.compile(
+    r"对局结束|获胜|认负|认输|和棋|wins?\b|resign|game over|\bdraw\b|离开 —",
+    re.I,
+)
+
+
+def _game_result_line(lines) -> str:
+    for ln in lines or ():
+        text = str(ln).strip()
+        if text and _GAME_RESULT_RE.search(text):
+            return text
+    return ""
+
+
 def _game_show_for_conn(game, conn) -> list[str]:
     """Per-connection board view; chess/xiangqi/doushou flip by seated side, not conn identity."""
     viewer_name = _viewer_name_for_conn(conn)
     if viewer_name and getattr(game, "name", "") in {"chess", "xiangqi", "doushou"}:
         try:
-            return game.show(conn, viewer_name=viewer_name)
+            lines = game.show(conn, viewer_name=viewer_name)
         except TypeError:
-            pass
-    try:
-        return game.show(conn)
-    except TypeError:
-        return game.show()
+            lines = None
+    else:
+        lines = None
+    if lines is None:
+        try:
+            lines = game.show(conn)
+        except TypeError:
+            lines = game.show()
+    # Ended boards omit the winner; clients that cover chat never see the broadcast.
+    result = str(getattr(game, "_sshchat_result", "") or "")
+    if getattr(game, "state", "") == "ended" and result and result not in lines:
+        lines = list(lines) + [result]
+    return lines
 
 
 def send_oriented_boards(room: str, game) -> None:
@@ -9719,6 +9741,10 @@ def _finish_game_action(
 ) -> None:
     if bcast and hasattr(game, "finalize_broadcast"):
         bcast = game.finalize_broadcast(bcast)
+    if ended:
+        result = _game_result_line(bcast) or _game_result_line(priv)
+        if result:
+            game._sshchat_result = result
     _route_game_private(room, actor_conn, priv)
     drain = getattr(game, "drain_extra_privates", None)
     if drain:
@@ -9868,7 +9894,10 @@ def _fed_execute_game_cmd(
                 ended = getattr(game, "state", "ended") == "ended"
         if resumed:
             priv = ["你已从其他终端续玩接管，以下是本次操作结果："] + list(priv)
-        _finish_game_action(room, game, actor, priv, bcast, ended)
+        # Rejected moves have no broadcast; do not re-push the unchanged board.
+        _finish_game_action(
+            room, game, actor, priv, bcast, ended, send_boards=bool(bcast) or ended
+        )
         return
 
     if sub == "resign":
@@ -9909,7 +9938,17 @@ def _fed_execute_game_cmd(
                 priv, bcast, _ = game.cancel_undo(actor)
             else:
                 priv, bcast, _ = game.request_undo(actor)
-        _finish_game_action(room, game, actor, priv, bcast, False, send_boards=bool(bcast))
+        # Only an accepted undo changes the board. Request/reject/cancel must
+        # not redraw every client, or the opponent's undo prompt disappears.
+        _finish_game_action(
+            room,
+            game,
+            actor,
+            priv,
+            bcast,
+            False,
+            send_boards=undo_action == "accept" and bool(bcast),
+        )
         return
 
     if sub == "draw":
@@ -11481,7 +11520,10 @@ def _handle_game(conn, name: str, room: str, payload: str) -> None:
                 ended = getattr(game, "state", "ended") == "ended"
         if resumed:
             priv = ["你已从其他终端续玩接管，以下是本次操作结果："] + priv
-        _finish_game_action(room, game, conn, priv, bcast, ended)
+        # Rejected moves have no broadcast; do not re-push the unchanged board.
+        _finish_game_action(
+            room, game, conn, priv, bcast, ended, send_boards=bool(bcast) or ended
+        )
         return
 
     if sub == "resign":
@@ -11526,7 +11568,17 @@ def _handle_game(conn, name: str, room: str, payload: str) -> None:
                 priv, bcast, _ = game.cancel_undo(conn)
             else:
                 priv, bcast, _ = game.request_undo(conn)
-        _finish_game_action(room, game, conn, priv, bcast, False, send_boards=bool(bcast))
+        # Only an accepted undo changes the board. Request/reject/cancel must
+        # not redraw every client, or the opponent's undo prompt disappears.
+        _finish_game_action(
+            room,
+            game,
+            conn,
+            priv,
+            bcast,
+            False,
+            send_boards=undo_action == "accept" and bool(bcast),
+        )
         return
 
     if sub == "draw":

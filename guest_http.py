@@ -429,6 +429,7 @@ function clearRoomGame(reason) {
   lastResult = reason || '';
   hidePromo();
   hideUndoAsk();
+  showGameResult('');
   if (gOpen) renderGame();
   else {
     var neu = document.getElementById('gnew');
@@ -436,6 +437,13 @@ function clearRoomGame(reason) {
     var stat = document.getElementById('gstat');
     if (stat) stat.textContent = reason || (L.gended || '');
   }
+}
+function showGameResult(text) {
+  var box = document.getElementById('gresult');
+  if (!box) return;
+  var t = String(text || '').replace(/^\s+|\s+$/g, '');
+  box.style.display = t ? 'block' : 'none';
+  box.textContent = t;
 }
 function gameNote(msg) {
   if (!msg) return;
@@ -1013,6 +1021,9 @@ function onCell(r, c) {
     gameNote(s.result || lastResult || L.gended || s.header);
     return;
   }
+  /* Out-of-turn clicks used to /game move anyway; the server then re-sent the
+     board to everyone and the opponent's undo prompt flashed away. */
+  if (s.turnName && !guestSelfName(s.turnName)) return;
   var b = s.board, tok = b.cells[r * b.cols + c] || '';
   if (s.kind === 'go' || s.kind === 'gomoku' || s.kind === 'reversi') {
     if (tok && s.kind !== 'reversi') return;
@@ -1166,7 +1177,7 @@ function setGameOpen(on) {
   }
 }
 function chromeH() {
-  var n = 0, ids = ['ghead', 'gacts', 'gnew', 'gpromo', 'gundo', 'ghint'];
+  var n = 0, ids = ['ghead', 'gresult', 'gacts', 'gnew', 'gpromo', 'gundo', 'ghint'];
   for (var i = 0; i < ids.length; i++) {
     var el = document.getElementById(ids[i]);
     if (!el || el.className === 'hid' || el.style.display === 'none') continue;
@@ -1568,6 +1579,7 @@ function renderGame() {
     stat.textContent = '';
     hint.textContent = L.gnew;
     neu.className = '';
+    showGameResult('');
     if (keepPromo) showPromo(keepPromo.mv, keepPromo.white);
     return;
   }
@@ -1584,6 +1596,7 @@ function renderGame() {
       gameNote(result || L.gended || snap.header);
       hint.textContent = L.gended || result || snap.header;
     }
+    showGameResult(ended ? (result || L.gended || '') : '');
     if (keepPromo) showPromo(keepPromo.mv, keepPromo.white);
     return;
   }
@@ -1592,6 +1605,7 @@ function renderGame() {
     hint.textContent = ended ? (L.gended || result || snap.header) : L.ghint_card;
     neu.className = '';
     if (ended && result) gameNote(result);
+    showGameResult(ended ? (result || L.gended || '') : '');
     if (keepPromo) showPromo(keepPromo.mv, keepPromo.white);
     return;
   }
@@ -1645,6 +1659,7 @@ function renderGame() {
   } else if (snap.kind === 'darkchess') hint.textContent = L.ghint_dark;
   else if (snap.kind === 'xiangqi' || snap.kind === 'chess' || snap.kind === 'doushou') hint.textContent = L.ghint_piece;
   else hint.textContent = L.ghint_stone;
+  showGameResult(ended ? (result || L.gended || '') : '');
   if (keepPromo && !ended) showPromo(keepPromo.mv, keepPromo.white);
   setTimeout(fitBoard, 0);
 }
@@ -1746,6 +1761,7 @@ button {{ padding:.55rem .7rem; font-size:15px; }}
 #ghead {{ display:flex; align-items:center; gap:.6rem; padding:.4rem .7rem; flex-shrink:0; }}
 #gstat {{ flex:1; font-size:13px; color:#333; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
 #gbody {{ display:none; padding:0 .7rem .7rem; }}
+#gresult {{ display:none; margin:0 0 .45rem; padding:.55rem .7rem; background:#fff3cd; color:#7a2e00; font-size:16px; font-weight:700; line-height:1.35; border-radius:8px; }}
 #gacts, #gnew, #gpromo, #gundo {{ display:flex; flex-wrap:wrap; gap:.35rem; margin-bottom:.45rem; flex-shrink:0; align-items:center; }}
 #gpromo, #gundo {{ display:none; }}
 #gundo {{ background:#fff8e1; border:1px solid #ffe082; border-radius:8px; padding:.45rem .55rem; }}
@@ -1818,6 +1834,7 @@ button {{ padding:.55rem .7rem; font-size:15px; }}
         <span id="gstat"></span>
       </div>
       <div id="gbody">
+        <div id="gresult"></div>
         <div id="gacts"></div>
         <div id="gnew"></div>
         <div id="gpromo"></div>

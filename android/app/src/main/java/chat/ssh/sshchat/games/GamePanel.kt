@@ -43,9 +43,11 @@ class GamePanel @JvmOverloads constructor(
     private var battleshipShipIdx = 0
     private var junqiPieceIdx = 0
     private var undoAskShowing = false
+    private var resultText = ""
 
     private val titleBar: TextView
     private val statusLine: TextView
+    private val resultLine: TextView
     private val body: LinearLayout
     private val actions: LinearLayout
     private val boardView: BoardView
@@ -139,6 +141,15 @@ class GamePanel @JvmOverloads constructor(
             setPadding(0, dp(2), 0, dp(4))
         }
         addView(statusLine)
+        resultLine = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#7A2E00"))
+            setBackgroundColor(Color.parseColor("#FFF3CD"))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            visibility = GONE
+        }
+        addView(resultLine)
 
         body = LinearLayout(context).apply { orientation = VERTICAL }
         boardView = BoardView(context)
@@ -272,12 +283,21 @@ class GamePanel @JvmOverloads constructor(
             return
         }
         maybeUndoAsk(t)
+        if (isResultLine(t)) resultText = t
+        GameParser.detectHeader(t)?.let { head ->
+            if (!head.second.contains("ended", ignoreCase = true) && !head.second.contains("结束")) {
+                resultText = ""
+            }
+        }
         if (buffer.size >= 240) {
             repeat(40) { if (buffer.isNotEmpty()) buffer.removeFirst() }
         }
         buffer.addLast(t)
         val parsed = GameParser.parseLatest(buffer.toList(), myName) ?: return
         snap = parsed
+        if (parsed.isEnded && resultText.isEmpty()) {
+            resultText = (parsed.messages + parsed.info + parsed.hints).firstOrNull { isResultLine(it) }.orEmpty()
+        }
         if (visible) refresh()
         else if (GameParser.detectHeader(t) != null) {
             // 有新对局时提示标题，但不自动弹出
@@ -290,6 +310,8 @@ class GamePanel @JvmOverloads constructor(
         if (s == null) {
             titleBar.text = UiStrings.t("game.board")
             statusLine.text = UiStrings.t("game.empty")
+            resultLine.visibility = GONE
+            resultText = ""
             boardView.board = null
             board2View.visibility = GONE
             board2Label.visibility = GONE
@@ -302,6 +324,12 @@ class GamePanel @JvmOverloads constructor(
         }
         titleBar.text = UiStrings.t("game.kind_state", "name" to s.kind.title, "state" to s.state)
         statusLine.text = buildStatus(s)
+        if (s.isEnded) {
+            resultLine.text = resultText.ifBlank { UiStrings.t("game.ended") }
+            resultLine.visibility = VISIBLE
+        } else {
+            resultLine.visibility = GONE
+        }
         msgLine.text = s.messages.joinToString(" · ").ifEmpty {
             s.info.joinToString(" · ").ifEmpty { s.hints.joinToString(" · ") }
         }
@@ -321,6 +349,10 @@ class GamePanel @JvmOverloads constructor(
             GameKind.WEREWOLF -> renderWerewolf(s)
         }
     }
+
+    private fun isResultLine(line: String): Boolean =
+        Regex("""对局结束|获胜|认负|认输|和棋|wins?\b|resign|game over|\bdraw\b|离开 —""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(line)
 
     private fun buildStatus(s: GameSnapshot): String = buildString {
         if (s.isEnded) {
